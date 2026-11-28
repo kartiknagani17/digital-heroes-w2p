@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import type { Metadata } from "next";
 import { fmtDate, PageHeader } from "@/components/ui";
 import { adminClient } from "@/lib/supabase/admin";
@@ -5,6 +6,7 @@ import { adminClient } from "@/lib/supabase/admin";
 export const metadata: Metadata = { title: "Email log" };
 
 export default async function EmailsPage() {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const { data } = await adminClient().from("notifications").select("*").order("created_at", { ascending: false }).limit(200);
   const provider = process.env.RESEND_API_KEY ? "Resend" : process.env.BREVO_API_KEY ? "Brevo" : "log-only (no provider key set)";
   return (

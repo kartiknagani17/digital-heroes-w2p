@@ -48,6 +48,7 @@ export interface OrderView {
   payment_ref: string | null;
   paid_at: string | null;
   reorder_of: string | null;
+  /** Internal studio note — only populated for the admin view. */
   admin_note: string | null;
   files_ready: boolean;
   archived: boolean;
@@ -83,9 +84,16 @@ async function loadOrder(client: any, orderId: string, withCustomer: boolean): P
     ? await client.from("designs").select("id, name, document, variable_data, upload_path, upload_name, upload_mime").eq("id", designId).maybeSingle()
     : { data: null };
   let customer;
+  let admin_note: string | null = null;
   if (withCustomer) {
-    const { data } = await client.from("profiles").select("id, email, full_name, company, phone").eq("id", o.user_id).maybeSingle();
+    // admin view only: customer contact details and the internal studio note (admin-only table)
+    const [{ data }, { data: note, error: noteErr }] = await Promise.all([
+      client.from("profiles").select("id, email, full_name, company, phone").eq("id", o.user_id).maybeSingle(),
+      client.from("order_admin_notes").select("note").eq("order_id", o.id).maybeSingle(),
+    ]);
     customer = data ?? undefined;
+    // until migration 0002 has run, notes still live on orders.admin_note
+    admin_note = noteErr ? (o.admin_note ?? null) : (note?.note ?? null);
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sortBy = (k: string) => (a: any, b: any) => (a[k] < b[k] ? -1 : 1);
@@ -102,6 +110,7 @@ async function loadOrder(client: any, orderId: string, withCustomer: boolean): P
     proofEvents: [...(o.proof_events ?? [])].sort(sortBy("created_at")),
     design: design ?? null,
     customer,
+    admin_note,
   } as OrderView;
 }
 
@@ -121,6 +130,8 @@ export async function signedArtworkUrl(path: string | null, client?: any) {
   if (!path) return null;
   const c = client ?? (await createClient());
   const [bucket, ...rest] = path.split("/");
+  // only customer/studio artwork is ever signed here — never production files
+  if (bucket !== "artwork" || rest.some((s) => s === ".." || s === "")) return null;
   const { data } = await c.storage.from(bucket).createSignedUrl(rest.join("/"), 3600);
   return data?.signedUrl ?? null;
 }

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import clsx from "clsx";
 import { LayoutGrid, List } from "lucide-react";
 import type { Metadata } from "next";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Job pipeline" };
 type SP = Promise<JobFilters>;
 
 export default async function JobsPage({ searchParams }: { searchParams: SP }) {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const sp = await searchParams;
   const db = adminClient();
   const [jobs, { data: divisions }] = await Promise.all([loadJobs(sp), db.from("divisions").select("slug, name").order("sort")]);

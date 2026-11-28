@@ -3,7 +3,15 @@ import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { saveMaterialAction, saveTiersAction, toggleTemplateAction, updateProductAction } from "@/app/actions/admin";
+import {
+  createDivisionAction,
+  createProductAction,
+  saveMaterialAction,
+  saveTiersAction,
+  setDivisionActiveAction,
+  toggleTemplateAction,
+  updateProductAction,
+} from "@/app/actions/admin";
 import type { ProductFull } from "@/lib/catalog/types";
 import type { DesignDoc, PrintSpec } from "@/lib/design/types";
 import { DocPreview } from "../doc-preview";
@@ -28,6 +36,131 @@ const N = ({ label, name, value, step = "any" }: { label: string; name: string; 
     <input className="field num" type="number" name={name} defaultValue={value} step={step} />
   </label>
 );
+
+const ICON_CHOICES = ["package", "sticker", "flag", "bike", "stamp", "trophy", "scissors"];
+
+/** Create a division or a product from the admin console (no SQL needed). */
+export function CatalogCreate({ divisions, products }: { divisions: { id: string; name: string }[]; products: { id: string; name: string; division: string }[] }) {
+  const [open, setOpen] = useState<"division" | "product" | null>(null);
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const submit = (fn: () => Promise<{ ok: true; id: string } | { ok: false; error: string }>, then: (id: string) => void) =>
+    start(async () => {
+      setError(null);
+      const r = await fn();
+      if (!r.ok) return setError(r.error);
+      setOpen(null);
+      then(r.id);
+    });
+  return (
+    <div className="mb-6">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={open === "product" ? "btn btn-dark" : "btn btn-ghost"} onClick={() => setOpen(open === "product" ? null : "product")}>
+          <Plus size={15} /> New product
+        </button>
+        <button type="button" className={open === "division" ? "btn btn-dark" : "btn btn-ghost"} onClick={() => setOpen(open === "division" ? null : "division")}>
+          <Plus size={15} /> New division
+        </button>
+      </div>
+      {open === "product" && (
+        <form action={(fd) => submit(() => createProductAction(fd), (id) => router.push(`/admin/products/${id}`))} className="card mt-3 grid gap-4 p-5 md:grid-cols-2">
+          <label className="block">
+            <span className="label">Product name</span>
+            <input className="field" name="name" required maxLength={120} placeholder="e.g. Vinyl window decals" />
+          </label>
+          <label className="block">
+            <span className="label">URL slug (optional)</span>
+            <input className="field" name="slug" maxLength={60} placeholder="auto from name" />
+          </label>
+          <label className="block">
+            <span className="label">Division</span>
+            <select className="field" name="division_id" required defaultValue="">
+              <option value="" disabled>Choose…</option>
+              {divisions.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Start from</span>
+            <select className="field" name="base_id" required defaultValue="">
+              <option value="" disabled>Copy sizing, pricing, print spec, materials & templates from…</option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>{p.division} · {p.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block md:col-span-2">
+            <span className="label">Summary</span>
+            <input className="field" name="summary" maxLength={300} />
+          </label>
+          <div className="flex items-center gap-3 md:col-span-2">
+            <button className="btn btn-primary" disabled={pending}>{pending ? "Creating…" : "Create product"}</button>
+            <span className="text-sm text-muted">Created hidden — tune it, then switch on “Live in store”.</span>
+            {error && <span className="text-sm text-bad">{error}</span>}
+          </div>
+        </form>
+      )}
+      {open === "division" && (
+        <form action={(fd) => submit(() => createDivisionAction(fd), () => router.refresh())} className="card mt-3 grid gap-4 p-5 md:grid-cols-2">
+          <label className="block">
+            <span className="label">Division name</span>
+            <input className="field" name="name" required maxLength={80} placeholder="e.g. Banners & signage" />
+          </label>
+          <label className="block">
+            <span className="label">URL slug (optional)</span>
+            <input className="field" name="slug" maxLength={60} placeholder="auto from name" />
+          </label>
+          <label className="block md:col-span-2">
+            <span className="label">Tagline</span>
+            <input className="field" name="tagline" maxLength={160} />
+          </label>
+          <label className="block">
+            <span className="label">Tile colour</span>
+            <input className="field h-11" type="color" name="accent" defaultValue="#2563eb" />
+          </label>
+          <label className="block">
+            <span className="label">Icon</span>
+            <select className="field" name="icon" defaultValue="package">
+              {ICON_CHOICES.map((i) => (
+                <option key={i} value={i}>{i}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm md:col-span-2">
+            <input type="checkbox" name="active" className="h-4 w-4" /> Show in the storefront now (leave off until it has a live product)
+          </label>
+          <div className="flex items-center gap-3 md:col-span-2">
+            <button className="btn btn-primary" disabled={pending}>{pending ? "Creating…" : "Create division"}</button>
+            {error && <span className="text-sm text-bad">{error}</span>}
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function DivisionToggle({ id, active }: { id: string; active: boolean }) {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      onClick={() =>
+        start(async () => {
+          const r = await setDivisionActiveAction(id, !active);
+          if (r.ok) router.refresh();
+        })
+      }
+      className={`rounded-full px-2 py-0.5 font-mono text-[11px] ${active ? "bg-ok/15 text-ok" : "bg-surface-2 text-muted"}`}
+      title={active ? "Shown in storefront — click to hide" : "Hidden — click to show in storefront"}
+    >
+      {pending ? "…" : active ? "live" : "hidden"}
+    </button>
+  );
+}
 
 export function ProductForm({ product: p }: { product: ProductFull }) {
   const { pending, run, Msg } = useSave();

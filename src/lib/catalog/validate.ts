@@ -2,6 +2,7 @@
  * Configuration validation — shared by the configurator UI (inline errors) and
  * the server (authoritative). Returns a sanitised config plus any errors.
  */
+import { matchesPreset } from "./config";
 import type { ProductConfig, ProductFull } from "./types";
 
 export interface ConfigCheck {
@@ -21,13 +22,18 @@ export function validateConfig(product: ProductFull, input: Partial<ProductConfi
   if (input.shape && !product.shapes.includes(input.shape)) errors.push(`Shape “${input.shape}” is not available for ${product.name}.`);
 
   if (!Number.isFinite(w) || !Number.isFinite(h)) errors.push("Enter a width and height.");
+  const inW = (v: number) => v >= product.min_width_mm && v <= product.max_width_mm;
+  const inH = (v: number) => v >= product.min_height_mm && v <= product.max_height_mm;
+  // orientation is configurable: a size is valid as listed or rotated 90°
+  const rotated = !(inW(w) && inH(h)) && inW(h) && inH(w);
   if (product.size_mode === "preset") {
-    const preset = product.size_presets.find((p) => Math.abs(p.widthMm - w) < 0.01 && Math.abs(p.heightMm - h) < 0.01);
+    const preset = product.size_presets.find((p) => matchesPreset(p, w, h));
     if (!preset) errors.push("Choose one of the standard sizes for this product.");
-  } else {
-    if (w < product.min_width_mm || w > product.max_width_mm) errors.push(`Width must be ${product.min_width_mm}–${product.max_width_mm} mm.`);
-    if (h < product.min_height_mm || h > product.max_height_mm) errors.push(`Height must be ${product.min_height_mm}–${product.max_height_mm} mm.`);
+  } else if (!rotated) {
+    if (!inW(w)) errors.push(`Width must be ${product.min_width_mm}–${product.max_width_mm} mm.`);
+    if (!inH(h)) errors.push(`Height must be ${product.min_height_mm}–${product.max_height_mm} mm.`);
   }
+  const keepSize = rotated || (product.size_mode === "preset" && product.size_presets.some((p) => matchesPreset(p, w, h)));
   if ((shape === "circle") && Math.abs(w - h) > 0.01) errors.push("Circles need equal width and height.");
 
   const material = product.materials.find((m) => m.id === input.materialId);
@@ -42,8 +48,8 @@ export function validateConfig(product: ProductFull, input: Partial<ProductConfi
     ok: errors.length === 0,
     errors,
     config: {
-      widthMm: Number.isFinite(w) ? clamp(w, product.min_width_mm, product.max_width_mm) : product.default_width_mm,
-      heightMm: Number.isFinite(h) ? clamp(h, product.min_height_mm, product.max_height_mm) : product.default_height_mm,
+      widthMm: !Number.isFinite(w) ? product.default_width_mm : keepSize ? w : clamp(w, product.min_width_mm, product.max_width_mm),
+      heightMm: !Number.isFinite(h) ? product.default_height_mm : keepSize ? h : clamp(h, product.min_height_mm, product.max_height_mm),
       shape,
       materialId: material?.id ?? product.materials[0]?.id ?? "",
       quantity: Number.isFinite(qty) ? clamp(qty, product.min_qty, product.max_qty) : product.min_qty,

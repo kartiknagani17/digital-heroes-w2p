@@ -67,13 +67,25 @@ export function preflight(doc: DesignDoc, spec: PrintSpec, scene: Scene | null, 
         break;
       }
     }
-    // Round products: corners outside the safe ellipse may be cut.
+    // Round products: the rectangular safe area does not describe a curved cut,
+    // so check the ink itself (outlined glyphs / image box) against the safe
+    // ellipse. Text and images past it would be trimmed — that is blocking.
+    // Decorative shapes may run up to, but not across, the cut line.
     if ((doc.shape === "circle" || doc.shape === "oval") && !el.bleed) {
-      const rx = doc.widthMm / 2 - spec.safeMm;
-      const ry = doc.heightMm / 2 - spec.safeMm;
-      const out = elementCorners(el).some(([x, y]) => ((x - doc.widthMm / 2) / rx) ** 2 + ((y - doc.heightMm / 2) / ry) ** 2 > 1.02);
-      if (out && el.type !== "shape") {
-        issues.push({ level: "warning", code: "round-edge", elementId: el.id, message: `${label} reaches the curved edge — check the cut line.` });
+      const cx = doc.widthMm / 2;
+      const cy = doc.heightMm / 2;
+      const inset = el.type === "shape" ? 0 : spec.safeMm;
+      const rx = Math.max(0.5, cx - inset);
+      const ry = Math.max(0.5, cy - inset);
+      const pts = inkPoints(el, scene);
+      const outside = pts.some(([x, y]) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 > 1.0 + 1e-3);
+      if (outside) {
+        issues.push({
+          level: "error",
+          code: "round-edge",
+          elementId: el.id,
+          message: el.type === "shape" ? `${label} crosses the curved cut line — move it inward.` : `${label} crosses the curved safe zone and would be trimmed — move it inward or make it smaller.`,
+        });
       }
     }
   }
@@ -85,6 +97,45 @@ export function preflight(doc: DesignDoc, spec: PrintSpec, scene: Scene | null, 
     }
   }
   return issues;
+}
+
+/**
+ * Points on what an element actually inks, in document mm. Text and shapes use
+ * their outlined paths from the scene, sampled along each curve; images use
+ * their box corners.
+ */
+function inkPoints(el: DesignDoc["elements"][number], scene: Scene | null): [number, number][] {
+  const op = scene?.ops.find((o) => o.id === el.id && o.kind === "path");
+  if (op && op.kind === "path" && el.type !== "image") {
+    const pts: [number, number][] = [];
+    let px = 0;
+    let py = 0;
+    const T = [0.25, 0.5, 0.75, 1];
+    for (const c of op.cmds) {
+      if (c[0] === "M" || c[0] === "L") {
+        [px, py] = [c[1], c[2]];
+        pts.push([px, py]);
+      } else if (c[0] === "Q") {
+        for (const t of T) {
+          const u = 1 - t;
+          pts.push([u * u * px + 2 * u * t * c[1] + t * t * c[3], u * u * py + 2 * u * t * c[2] + t * t * c[4]]);
+        }
+        [px, py] = [c[3], c[4]];
+      } else if (c[0] === "C") {
+        for (const t of T) {
+          const u = 1 - t;
+          pts.push([
+            u * u * u * px + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * c[5],
+            u * u * u * py + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6],
+          ]);
+        }
+        [px, py] = [c[5], c[6]];
+      }
+    }
+    if (pts.length) return pts;
+    if (el.type === "text") return []; // empty text inks nothing
+  }
+  return elementCorners(el);
 }
 
 /** Server-side enforcement: snap every element back inside its allowed region. */

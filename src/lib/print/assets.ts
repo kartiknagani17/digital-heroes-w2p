@@ -21,7 +21,11 @@ export function parseStorageRef(src: string): { bucket: string; path: string } |
   if (!src.startsWith("storage:")) return null;
   const rest = src.slice("storage:".length);
   const i = rest.indexOf("/");
-  return { bucket: rest.slice(0, i), path: rest.slice(i + 1) };
+  if (i <= 0) return null;
+  const bucket = rest.slice(0, i);
+  // design documents may only reference artwork or gallery assets, never production files
+  if (bucket !== "artwork" && bucket !== "gallery") return null;
+  return { bucket, path: rest.slice(i + 1) };
 }
 
 function sniffMime(bytes: Uint8Array, fallback = "application/octet-stream") {

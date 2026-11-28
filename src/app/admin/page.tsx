@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { ArrowRight, Download } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -25,9 +26,20 @@ interface ReportRow {
 }
 
 export default async function AdminOverview() {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const db = adminClient();
+  // PostgREST caps a response at 1000 rows — page through so totals cover every order
+  const loadReport = async () => {
+    const out: ReportRow[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await db.from("v_order_report").select("*").order("created_at", { ascending: true }).range(from, from + 999);
+      if (error) throw new Error(error.message);
+      out.push(...((data ?? []) as ReportRow[]));
+      if (!data || data.length < 1000) return { data: out };
+    }
+  };
   const [{ data: rows }, { data: attention }] = await Promise.all([
-    db.from("v_order_report").select("*"),
+    loadReport(),
     db
       .from("orders")
       .select("id, order_number, status, created_at, updated_at, files_ready, order_items(product_snapshot, quantity)")

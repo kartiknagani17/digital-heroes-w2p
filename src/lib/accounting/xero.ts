@@ -58,8 +58,13 @@ export function toXeroCsv(orders: (AccountingOrder & { divisionSlug: string })[]
   const lines = [XERO_CSV_HEADERS.join(",")];
   for (const o of orders) {
     for (const l of o.lines) {
-      // UnitAmount is tax-exclusive; Xero recalculates VAT from TaxType.
-      const unit = l.quantity ? Math.round((l.line_ex_vat / l.quantity) * 10000) / 10000 : l.unit_ex_vat;
+      // UnitAmount is tax-exclusive; Xero recalculates VAT from TaxType. A
+      // per-unit figure (line ÷ qty) is rounded, and Xero multiplies it back,
+      // so the invoice can drift from what Stripe captured by pennies. Export
+      // each job line as 1 × the exact line total instead; units go in the text.
+      const unit = Math.round(l.line_ex_vat * 100) / 100;
+      const qty = 1;
+      const description = `${l.description} (${l.quantity.toLocaleString("en-GB")} units)`;
       lines.push(
         [
           o.customer.company || o.customer.name || o.customer.email,
@@ -68,8 +73,8 @@ export function toXeroCsv(orders: (AccountingOrder & { divisionSlug: string })[]
           o.payment_ref ?? "",
           d(o.paid_at ?? o.created_at),
           d(o.paid_at ?? o.created_at),
-          l.description,
-          l.quantity,
+          description,
+          qty,
           unit,
           ACCOUNT_CODES[o.divisionSlug] ?? "200",
           XERO_TAX_TYPE,
@@ -96,9 +101,10 @@ export function toXeroInvoice(o: AccountingOrder & { divisionSlug: string }) {
     LineAmountTypes: "Exclusive",
     Status: o.paid_at ? "AUTHORISED" : "DRAFT",
     LineItems: o.lines.map((l) => ({
-      Description: l.description,
-      Quantity: l.quantity,
-      UnitAmount: l.quantity ? Math.round((l.line_ex_vat / l.quantity) * 10000) / 10000 : l.unit_ex_vat,
+      // 1 × exact line total, so Xero's totals match the captured payment to the penny (see toXeroCsv)
+      Description: `${l.description} (${l.quantity.toLocaleString("en-GB")} units)`,
+      Quantity: 1,
+      UnitAmount: Math.round(l.line_ex_vat * 100) / 100,
       AccountCode: ACCOUNT_CODES[o.divisionSlug] ?? "200",
       TaxType: XERO_TAX_TYPE,
     })),

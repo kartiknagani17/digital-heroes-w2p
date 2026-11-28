@@ -12,7 +12,8 @@ import "server-only";
  *                    OrderID_PRODUCT_YYYYMMDD_MERGED.pdf  all rows, one page each
  *                    OrderID_PRODUCT_YYYYMMDD_BUNDLE.zip  every row file + manifest.csv
  *   cut products     OrderID_PRODUCT_YYYYMMDD_CUTLINE.svg dieline / holes for the cutter
- *   uploads          OrderID_PRODUCT_YYYYMMDD_SOURCE.ext  customer file, untouched
+ *   uploads          OrderID_PRODUCT_YYYYMMDD_SOURCE.ext  customer file, untouched, plus
+ *                    PRINT.pdf (vector for PDF/AI; PNG/JPG/SVG placed) and PRINT.png (raster/SVG uploads)
  *
  * Files live in the private `print-files` bucket under an order folder:
  *   print-files/DH-10042/DH-10042_RACE-BIBS_20261128_MERGED.pdf
@@ -22,10 +23,11 @@ import JSZip from "jszip";
 import { cmdsToSvgPath, docShapeCmds, resolveHoles } from "../design/geometry";
 import { fontsUsed, buildScene, sceneToSvg, type FontSource, type Scene } from "../design/render";
 import { loadServerFonts } from "../design/fonts-server";
+import { blankDoc } from "../design/factory";
 import type { DesignDoc, PrintSpec, VariableData } from "../design/types";
 import { adminClient } from "../supabase/admin";
 import { embedAssets, loadAsset, loadDocAssets, parseStorageRef, type LoadedAsset } from "./assets";
-import { addScenePage, newPdf } from "./pdf";
+import { addScenePage, addUploadedPdfPage, newPdf } from "./pdf";
 
 export const PRINT_BUCKET = "print-files";
 const MAX_ROW_UPLOADS = 50; // above this, per-row files are delivered inside the ZIP only
@@ -86,20 +88,116 @@ interface ItemJob {
   doc: DesignDoc | null;
   vars: VariableData | null;
   uploadPath: string | null;
+  /** Trim size / shape of the order line — needed to place uploaded artwork. */
+  size?: { widthMm: number; heightMm: number; shape: DesignDoc["shape"] };
   proofVersion: number;
   date: Date;
+}
+
+/** Pixel size of a PNG / JPEG / SVG, read from the file itself. */
+export function imageSize(bytes: Uint8Array, mime: string): { w: number; h: number } | null {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (mime === "image/png" && bytes.length > 24) return { w: dv.getUint32(16), h: dv.getUint32(20) };
+  if (mime === "image/jpeg") {
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) return null;
+      const marker = bytes[i + 1];
+      const len = dv.getUint16(i + 2);
+      // SOF0–SOF15 carry the frame size (C4 / C8 / CC are not frames)
+      if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { w: dv.getUint16(i + 7), h: dv.getUint16(i + 5) };
+      i += 2 + len;
+    }
+    return null;
+  }
+  if (mime === "image/svg+xml") {
+    try {
+      const r = new Resvg(Buffer.from(bytes));
+      return { w: r.width, h: r.height };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Wrap uploaded raster / SVG artwork in a one-element design document so it
+ * goes through the same scene → PDF / PNG / cut-line pipeline as designer
+ * artwork. Artwork whose aspect ratio matches the bleed size is assumed to
+ * include bleed; otherwise it is fitted (contain) to the trim.
+ */
+export function uploadDoc(src: string, nat: { w: number; h: number }, size: NonNullable<ItemJob["size"]>, spec: PrintSpec): DesignDoc {
+  const { widthMm: W, heightMm: H, shape } = size;
+  const b = spec.bleedMm;
+  const ar = nat.w / nat.h;
+  const withBleed = b > 0 && Math.abs(ar - (W + 2 * b) / (H + 2 * b)) < Math.abs(ar - W / H);
+  return {
+    ...blankDoc(W, H, shape, spec),
+    background: "transparent",
+    elements: [
+      {
+        id: "upload",
+        type: "image",
+        name: "Uploaded artwork",
+        src,
+        naturalWidth: nat.w,
+        naturalHeight: nat.h,
+        fit: "contain",
+        rotation: 0,
+        bleed: withBleed,
+        ...(withBleed ? { x: -b, y: -b, w: W + 2 * b, h: H + 2 * b } : { x: 0, y: 0, w: W, h: H }),
+      },
+    ],
+  };
 }
 
 /** Pure generation step (no DB writes) — also used by the dev render script. */
 export async function buildOutputs(job: ItemJob, fontsOverride?: FontSource): Promise<Output[]> {
   const base = fileBase(job.orderNumber, job.productSlug, job.date);
   const outputs: Output[] = [];
+  const W = job.doc?.widthMm ?? job.size?.widthMm;
+  const H = job.doc?.heightMm ?? job.size?.heightMm;
   const info = (row?: number) =>
-    `${job.orderNumber} · ${job.productName} · ${job.doc?.widthMm ?? "?"}×${job.doc?.heightMm ?? "?"} mm · ${job.materialName} · proof v${job.proofVersion}` +
+    `${job.orderNumber} · ${job.productName} · ${W ?? "?"}×${H ?? "?"} mm · ${job.materialName} · proof v${job.proofVersion}` +
     (row !== undefined ? ` · row ${row + 1}` : ` · qty ${job.quantity}`);
 
-  if (job.doc) {
-    const doc = job.doc;
+  let doc = job.doc;
+  if (!doc && job.uploadPath) {
+    // Uploaded finished artwork: keep the customer's file untouched as SOURCE,
+    // then produce the same print-ready outputs as designer jobs.
+    const src = `storage:${job.uploadPath}`;
+    const asset = parseStorageRef(src) ? await loadAsset(src) : null;
+    if (!asset) throw new Error("Uploaded artwork could not be read from storage.");
+    const ext = (job.uploadPath.split(".").pop() || "bin").toLowerCase();
+    outputs.push({ kind: "source", fileName: `${base}_SOURCE.${ext}`, bytes: asset.bytes, contentType: asset.mime, upload: true });
+    if (!job.size) throw new Error("Order size is required to place uploaded artwork.");
+
+    if (["image/png", "image/jpeg", "image/svg+xml"].includes(asset.mime)) {
+      const nat = imageSize(asset.bytes, asset.mime);
+      if (!nat || !nat.w || !nat.h) throw new Error("Uploaded image dimensions could not be read.");
+      doc = uploadDoc(src, nat, job.size, job.spec); // → PRINT.pdf + PRINT.png + CUTLINE.svg below
+    } else if (asset.mime === "application/pdf") {
+      // PDF / PDF-compatible .ai: placed as vector (no rasterising), with bleed, trim box and crop marks.
+      const pdf = await newPdf(`${base}_PRINT`);
+      const { includesBleed } = await addUploadedPdfPage(pdf, {
+        source: asset.bytes,
+        widthMm: job.size.widthMm,
+        heightMm: job.size.heightMm,
+        bleedMm: job.spec.bleedMm,
+        mirror: Boolean(job.spec.mirror),
+        info: info(),
+      });
+      outputs.push({ kind: "print_pdf", fileName: `${base}_PRINT.pdf`, bytes: await pdf.save(), contentType: "application/pdf", upload: true, meta: { source: "upload", vector: true, includesBleed } });
+      if (job.spec.cutLine || job.spec.holes?.length) {
+        const cutDoc = blankDoc(job.size.widthMm, job.size.heightMm, job.size.shape, job.spec);
+        outputs.push({ kind: "cutline_svg", fileName: `${base}_CUTLINE.svg`, bytes: new TextEncoder().encode(cutlineSvg(cutDoc, job.spec, Boolean(job.spec.mirror))), contentType: "image/svg+xml", upload: true });
+      }
+    }
+    // legacy PostScript .ai: SOURCE only — flagged for manual prepress on the job page
+  }
+
+  if (doc) {
     const spec = job.spec;
     const fonts = fontsOverride ?? (await loadServerFonts(fontsUsed(doc)));
     const assets: Map<string, LoadedAsset> = await loadDocAssets(doc);
@@ -167,15 +265,6 @@ export async function buildOutputs(job: ItemJob, fontsOverride?: FontSource): Pr
         upload: true,
       });
     }
-  } else if (job.uploadPath) {
-    // Uploaded finished artwork: keep the customer's file untouched as SOURCE,
-    // and wrap raster/SVG uploads into a trim-sized PDF for the RIP.
-    const ref = parseStorageRef(`storage:${job.uploadPath}`);
-    const asset = ref ? await loadAsset(`storage:${job.uploadPath}`) : null;
-    if (asset) {
-      const ext = (job.uploadPath.split(".").pop() || "bin").toLowerCase();
-      outputs.push({ kind: "source", fileName: `${base}_SOURCE.${ext}`, bytes: asset.bytes, contentType: asset.mime, upload: true });
-    }
   }
   return outputs;
 }
@@ -223,6 +312,7 @@ export async function generatePrintFiles(orderId: string): Promise<{ count: numb
       doc: proof.document as DesignDoc | null,
       vars: proof.variable_data as VariableData | null,
       uploadPath: proof.upload_path,
+      size: { widthMm: Number(item.config?.widthMm), heightMm: Number(item.config?.heightMm), shape: item.config?.shape ?? "rect" },
       proofVersion: proof.version,
       date: new Date(proof.decided_at ?? Date.now()),
     });

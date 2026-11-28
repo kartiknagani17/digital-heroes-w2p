@@ -42,7 +42,12 @@ export function UploadPanel({ productId, config, signedIn, userId, configValid, 
     setError(null);
     const safe = file.name.replace(/[^\w.-]+/g, "_").slice(-80);
     const path = `${userId}/uploads/${crypto.randomUUID()}-${safe}`;
-    const mime = file.type || (safe.endsWith(".ai") ? "application/postscript" : "application/octet-stream");
+    let mime = file.type || (safe.endsWith(".ai") ? "application/postscript" : "application/octet-stream");
+    if (/\.ai$/i.test(safe)) {
+      // modern Illustrator files are PDF-compatible — store them as PDF so proofs can preview them
+      const head = new TextDecoder().decode(await file.slice(0, 5).arrayBuffer());
+      if (head === "%PDF-") mime = "application/pdf";
+    }
     const { error: upErr } = await browserClient().storage.from("artwork").upload(path, file, { contentType: mime });
     if (upErr) {
       setBusy(false);

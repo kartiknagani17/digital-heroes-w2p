@@ -74,6 +74,44 @@ export async function validateArtwork(doc: DesignDoc, product: ProductFull, vars
   return { doc: safe, issues };
 }
 
+/**
+ * Storage references inside customer artwork must point at that customer's own
+ * folder in the `artwork` bucket. Without this a crafted design (or upload row,
+ * which customers can write through RLS) could pull another customer's files —
+ * or production files — into its own proofs and print output.
+ */
+export function assertOwnStorageRefs(userId: string, doc: DesignDoc | null, uploadPath?: string | null) {
+  const own = `artwork/${userId}/`;
+  if (uploadPath && !uploadPath.startsWith(own)) throw new WorkflowError("Artwork file not found.");
+  for (const el of doc?.elements ?? []) {
+    if (el.type !== "image") continue;
+    const src = (el as { src: string }).src;
+    if (src.startsWith("storage:") && !src.startsWith(`storage:${own}`)) throw new WorkflowError("An image in this design is not available.");
+  }
+}
+
+/** How many CSV rows an order line was priced for. */
+function paidRows(config: ProductConfig) {
+  return Math.floor(Number(config.quantity) / Math.max(1, Number(config.copiesPerRow ?? 1)));
+}
+
+/**
+ * A paid job's artwork may change, but not what was paid for: size, shape and
+ * the number of CSV rows are locked to the order line. Returns the document
+ * re-sized to the paid configuration.
+ */
+function lockToPaidConfig(doc: DesignDoc, vars: VariableData | null, item: { config: ProductConfig }) {
+  const cfg = item.config;
+  const rows = vars?.rows?.length ?? 0;
+  if (rows > 0 && rows > paidRows(cfg)) {
+    throw new WorkflowError(`This order was paid for ${paidRows(cfg)} CSV rows; the revision has ${rows}. Remove rows, or place a new order for the extra ones.`);
+  }
+  if (Math.abs(doc.widthMm - cfg.widthMm) > 0.01 || Math.abs(doc.heightMm - cfg.heightMm) > 0.01 || (cfg.shape && doc.shape !== cfg.shape)) {
+    throw new WorkflowError(`Size and shape are fixed once an order is paid (${cfg.widthMm} × ${cfg.heightMm} mm${cfg.shape ? `, ${cfg.shape}` : ""}). Place a new order for a different size.`);
+  }
+  return doc;
+}
+
 // ------------------------------------------------------------------ quotes --
 /** Create an order in QUOTE status from a saved design (designer or upload). */
 export async function createQuoteFromDesign(userId: string, designId: string, opts: { reorderOf?: string | null } = {}) {
@@ -92,11 +130,15 @@ export async function createQuoteFromDesign(userId: string, designId: string, op
 
   if (design.source === "designer") {
     if (!design.document) throw new WorkflowError("This design has no artwork yet.");
+    assertOwnStorageRefs(userId, design.document as DesignDoc);
     const { doc, issues } = await validateArtwork(design.document as DesignDoc, product, vars);
     if (hasBlockingIssues(issues)) throw new WorkflowError(issues.filter((i) => i.level === "error").map((i) => i.message).join(" "));
     await db.from("designs").update({ document: doc, config }).eq("id", design.id);
   } else if (!design.upload_path) {
     throw new WorkflowError("Upload your artwork file first.");
+  } else if (!opts.reorderOf) {
+    // reorders carry the original approved proof's file (possibly studio-supplied); it is re-read from that proof at payment
+    assertOwnStorageRefs(userId, null, design.upload_path);
   }
 
   const price = await priceFor(product, config);
@@ -155,6 +197,15 @@ export async function updateQuoteQuantity(userId: string, orderId: string, quant
   const item = order.order_items[0];
   const product = await getProductByIdWith(db, item.product_id);
   if (!product) throw new WorkflowError("Product unavailable.");
+  if (item.design_id) {
+    // CSV-merge jobs are priced per row: quantity is rows × copies, not free.
+    const { data: design } = await db.from("designs").select("variable_data").eq("id", item.design_id).maybeSingle();
+    const rows = (design?.variable_data as VariableData | null)?.rows?.length ?? 0;
+    if (rows > 0) {
+      const required = Math.max(product.min_qty, rows * Math.max(1, Number(item.config?.copiesPerRow ?? 1)));
+      if (quantity !== required) throw new WorkflowError(`This job merges ${rows} CSV rows, so the quantity is fixed at ${required}.`);
+    }
+  }
   const check = validateConfig(product, { ...item.config, quantity });
   if (!check.ok) throw new WorkflowError(check.errors.join(" "));
   const price = await priceFor(product, check.config);
@@ -232,11 +283,31 @@ export async function transitionOrder(orderId: string, to: OrderStatus, actor: A
 
 // ----------------------------------------------------------------- payment --
 /** Idempotent: called by the Stripe webhook, the success redirect, or simulated checkout. */
-export async function markOrderPaid(orderId: string, provider: string, ref: string) {
+export async function markOrderPaid(orderId: string, provider: string, ref: string, captured?: { amountMinor: number | null; currency: string | null }) {
   const db = adminClient();
   const { data: order } = await db.from("orders").select("*, order_items(*)").eq("id", orderId).single();
   if (!order) throw new WorkflowError("Order not found.");
   if (order.payment_status === "paid") return order;
+
+  // The gateway must have captured exactly the current order total. A checkout
+  // session opened before the quote changed (e.g. quantity raised in another
+  // tab) is rejected rather than marking a bigger order as paid.
+  if (captured) {
+    const expected = Math.round(Number(order.total_inc_vat) * 100);
+    const currencyOk = !captured.currency || captured.currency.toLowerCase() === String(order.currency).toLowerCase();
+    if (captured.amountMinor !== expected || !currencyOk) {
+      const got = `${((captured.amountMinor ?? 0) / 100).toFixed(2)} ${(captured.currency ?? "").toUpperCase()}`;
+      await logEvent(orderId, order.status, order.status, SYSTEM, `Payment ${ref} NOT applied: captured ${got}, order total is ${formatMoney(Number(order.total_inc_vat))}. Refund or reconcile manually.`);
+      await notifyAdmins({
+        orderId,
+        type: "status_update",
+        subject: `${order.order_number}: payment amount mismatch`,
+        text: `Payment ${ref} via ${provider} captured ${got}, but the order total is ${formatMoney(Number(order.total_inc_vat))}. The order was not marked paid — refund or reconcile it.`,
+        cta: { label: "Open job", path: `/admin/jobs/${orderId}` },
+      });
+      throw new WorkflowError("The amount paid does not match this order's current total. The studio has been alerted.");
+    }
+  }
 
   // conditional update guards against double processing (webhook + redirect race)
   const { data: updated } = await db
@@ -265,8 +336,18 @@ export async function markOrderPaid(orderId: string, provider: string, ref: stri
   });
 
   if (order.reorder_of) {
-    // One-click reorder: artwork was already approved on the original job.
-    const proof = await issueProof(orderId, SYSTEM, { note: "Reorder of previously approved artwork", silent: true });
+    // One-click reorder: artwork was already approved on the original job —
+    // reprint exactly that approved snapshot.
+    const { data: original } = await db
+      .from("proofs")
+      .select("document, variable_data, upload_path")
+      .eq("order_id", order.reorder_of)
+      .eq("status", "approved")
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!original) throw new WorkflowError("The original job has no approved artwork.");
+    const proof = await issueProof(orderId, SYSTEM, { note: "Reorder of previously approved artwork", silent: true, fromProof: original });
     await approveProof(proof.id, { id: null, label: "system" }, { note: "Auto-approved: identical artwork approved on original order", ip: null, ua: null });
   } else if (item.artwork_source === "designer") {
     await issueProof(orderId, SYSTEM, { note: "Automatic proof from online designer" });
@@ -287,7 +368,13 @@ export async function markOrderPaid(orderId: string, provider: string, ref: stri
  * Issue the next proof version (v1, v2 …) from the current design (or a
  * replacement file supplied by staff). Earlier pending proofs are superseded.
  */
-export async function issueProof(orderId: string, actor: Actor, opts: { note?: string; uploadPath?: string | null; silent?: boolean } = {}) {
+interface ProofSource {
+  document: unknown;
+  variable_data: unknown;
+  upload_path: string | null;
+}
+
+export async function issueProof(orderId: string, actor: Actor, opts: { note?: string; uploadPath?: string | null; silent?: boolean; fromProof?: ProofSource } = {}) {
   const db = adminClient();
   const { data: order } = await db.from("orders").select("*, order_items(*)").eq("id", orderId).single();
   if (!order) throw new WorkflowError("Order not found.");
@@ -298,17 +385,24 @@ export async function issueProof(orderId: string, actor: Actor, opts: { note?: s
 
   let document: DesignDoc | null = null;
   let variable_data: VariableData | null = null;
-  let upload_path: string | null = opts.uploadPath ?? null;
+  let upload_path: string | null = opts.uploadPath ?? null; // studio-supplied file (admin only)
   if (!upload_path) {
-    if (design?.source === "designer" && design.document) {
+    // Reorders reprint the artwork approved on the original job — never the
+    // (customer-editable) design row — so the auto-approval stays truthful.
+    const source = opts.fromProof ?? (design ? { document: design.source === "designer" ? design.document : null, variable_data: design.variable_data, upload_path: design.source === "upload" ? design.upload_path : null } : null);
+    if (source?.document) {
       const product = await getProductByIdWith(db, item.product_id);
       if (!product) throw new WorkflowError("Product unavailable.");
-      variable_data = (design.variable_data as VariableData | null) ?? null;
-      const { doc, issues } = await validateArtwork(design.document as DesignDoc, product, variable_data);
+      variable_data = (source.variable_data as VariableData | null) ?? null;
+      const locked = lockToPaidConfig(source.document as DesignDoc, variable_data, item);
+      assertOwnStorageRefs(order.user_id, locked);
+      const { doc, issues } = await validateArtwork(locked, product, variable_data);
       if (hasBlockingIssues(issues)) throw new WorkflowError(issues.filter((i) => i.level === "error").map((i) => i.message).join(" "));
       document = doc;
-    } else if (design?.upload_path) {
-      upload_path = design.upload_path;
+    } else if (source?.upload_path) {
+      // a reorder may reprint a studio-supplied file from the original job's approved proof
+      if (!opts.fromProof) assertOwnStorageRefs(order.user_id, null, source.upload_path);
+      upload_path = source.upload_path;
     } else throw new WorkflowError("No artwork to proof.");
   }
 
@@ -357,6 +451,8 @@ async function loadDecidableProof(proofId: string, actor: Actor) {
   if (!proof) throw new WorkflowError("Proof not found.");
   if (actor.label === "customer" && proof.orders.user_id !== actor.id) throw new WorkflowError("Proof not found.");
   if (proof.status !== "pending") throw new WorkflowError(`Proof v${proof.version} is already ${proof.status.replace("_", " ")}.`);
+  // check before writing anything, so a decision can't half-apply to a job that has moved on (e.g. cancelled)
+  if (proof.orders.status !== "proof") throw new WorkflowError("This job is not awaiting proof approval.");
   const { data: latest } = await db.from("proofs").select("id").eq("order_item_id", proof.order_item_id).order("version", { ascending: false }).limit(1).single();
   if (latest?.id !== proof.id) throw new WorkflowError("A newer proof version exists.");
   return proof;

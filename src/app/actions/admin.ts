@@ -99,8 +99,18 @@ export async function markPaidOfflineAction(orderId: string, reference: string):
 
 export async function saveAdminNoteAction(orderId: string, note: string): Promise<Result> {
   try {
-    await adminActor();
-    await adminClient().from("orders").update({ admin_note: note.slice(0, 2000) }).eq("id", orderId);
+    const actor = await adminActor();
+    const db = adminClient();
+    const { error } = await db
+      .from("order_admin_notes")
+      .upsert({ order_id: orderId, note: note.slice(0, 2000), updated_by: actor.id, updated_at: new Date().toISOString() }, { onConflict: "order_id" });
+    if (error) {
+      // table missing → migration 0002 not applied yet: keep using the legacy column
+      const missing = error.code === "42P01" || error.code === "PGRST205" || /order_admin_notes/.test(error.message);
+      if (!missing) throw new WorkflowError(error.message);
+      const legacy = await db.from("orders").update({ admin_note: note.slice(0, 2000) }).eq("id", orderId);
+      if (legacy.error) throw new WorkflowError(legacy.error.message);
+    }
     refreshJob(orderId);
     return { ok: true };
   } catch (e) {
@@ -126,6 +136,126 @@ const n = (v: FormDataEntryValue | null, d = 0) => {
   const x = Number(v);
   return Number.isFinite(x) ? x : d;
 };
+
+// ------------------------------------------------------ catalogue: create --
+const slugify = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-")
+    .slice(0, 60);
+
+const DIVISION_ICONS = ["sticker", "flag", "bike", "stamp", "trophy", "scissors", "package"];
+
+/** New product division. Starts hidden from the storefront until it is switched on. */
+export async function createDivisionAction(form: FormData): Promise<Result<{ id: string }>> {
+  try {
+    await adminActor();
+    const name = String(form.get("name") ?? "").trim().slice(0, 80);
+    if (!name) throw new WorkflowError("Give the division a name.");
+    const slug = slugify(String(form.get("slug") ?? "") || name);
+    if (!slug) throw new WorkflowError("Enter a URL slug.");
+    const accent = String(form.get("accent") ?? "");
+    const icon = String(form.get("icon") ?? "package");
+    const db = adminClient();
+    const { data: last } = await db.from("divisions").select("sort").order("sort", { ascending: false }).limit(1).maybeSingle();
+    const { data, error } = await db
+      .from("divisions")
+      .insert({
+        name,
+        slug,
+        tagline: String(form.get("tagline") ?? "").slice(0, 160) || null,
+        accent: /^#[0-9a-f]{6}$/i.test(accent) ? accent : null,
+        icon: DIVISION_ICONS.includes(icon) ? icon : "package",
+        sort: (last?.sort ?? 0) + 1,
+        active: form.get("active") === "on",
+      })
+      .select("id")
+      .single();
+    if (error) throw new WorkflowError(error.code === "23505" ? `A division with the slug “${slug}” already exists.` : error.message);
+    revalidatePath("/admin/products");
+    revalidatePath("/products");
+    revalidatePath("/");
+    return { ok: true, id: data.id };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setDivisionActiveAction(divisionId: string, active: boolean): Promise<Result> {
+  try {
+    await adminActor();
+    const { error } = await adminClient().from("divisions").update({ active }).eq("id", divisionId);
+    if (error) throw new WorkflowError(error.message);
+    revalidatePath("/admin/products");
+    revalidatePath("/products");
+    revalidatePath("/");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * New product. Products are parameter-driven, so a new one starts as a copy
+ * of an existing product's sizing, pricing, print spec, materials, volume
+ * tiers and templates (re-sized), then is tuned on its edit page. It is
+ * created hidden ("Live in store" off) so nothing half-configured is sold.
+ */
+export async function createProductAction(form: FormData): Promise<Result<{ id: string }>> {
+  try {
+    await adminActor();
+    const db = adminClient();
+    const name = String(form.get("name") ?? "").trim().slice(0, 120);
+    if (!name) throw new WorkflowError("Give the product a name.");
+    const divisionId = String(form.get("division_id") ?? "");
+    const baseId = String(form.get("base_id") ?? "");
+    const slug = slugify(String(form.get("slug") ?? "") || name);
+    const [{ data: division }, { data: base }] = await Promise.all([
+      db.from("divisions").select("id").eq("id", divisionId).maybeSingle(),
+      db.from("products").select("*, product_materials(*), price_tiers(*), templates(*)").eq("id", baseId).maybeSingle(),
+    ]);
+    if (!division) throw new WorkflowError("Choose a division.");
+    if (!base) throw new WorkflowError("Choose a product to start from.");
+
+    const { id: _id, created_at: _c, updated_at: _u, product_materials, price_tiers, templates, ...fields } = base;
+    void _id;
+    void _c;
+    void _u;
+    const { data: product, error } = await db
+      .from("products")
+      .insert({ ...fields, name, slug, division_id: division.id, summary: String(form.get("summary") ?? "").slice(0, 300) || fields.summary, active: false })
+      .select("id")
+      .single();
+    if (error) throw new WorkflowError(error.code === "23505" ? `A product with the slug “${slug}” already exists.` : error.message);
+
+    const strip = <T extends Record<string, unknown>>(rows: T[]) =>
+      rows.map(({ id: _i, product_id: _p, created_at: _ca, ...r }) => {
+        void _i;
+        void _p;
+        void _ca;
+        return { ...r, product_id: product.id };
+      });
+    const copies = [
+      product_materials?.length ? db.from("product_materials").insert(strip(product_materials)) : null,
+      price_tiers?.length ? db.from("price_tiers").insert(strip(price_tiers)) : null,
+      templates?.length ? db.from("templates").insert(strip(templates)) : null,
+    ].filter(Boolean);
+    const results = await Promise.all(copies);
+    const failed = results.find((r) => r?.error);
+    if (failed?.error) {
+      await db.from("products").delete().eq("id", product.id); // children cascade
+      throw new WorkflowError(failed.error.message);
+    }
+    revalidatePath("/admin/products");
+    return { ok: true, id: product.id };
+  } catch (e) {
+    return fail(e);
+  }
+}
 
 export async function updateProductAction(productId: string, form: FormData): Promise<Result> {
   try {

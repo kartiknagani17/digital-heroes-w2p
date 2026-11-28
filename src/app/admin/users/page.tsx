@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { RoleToggle } from "@/components/admin/role-toggle";
 import { fmtDate, PageHeader } from "@/components/ui";
-import { getSession } from "@/lib/auth";
+import { getSession, requireAdmin } from "@/lib/auth";
 import { formatMoney } from "@/lib/pricing";
 import { adminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Users" };
 
 export default async function UsersPage({ searchParams }: { searchParams: Promise<{ q?: string; role?: string }> }) {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const sp = await searchParams;
   const { user } = await getSession();
   const db = adminClient();

@@ -83,7 +83,16 @@ async function sendViaProvider(input: NotifyInput): Promise<{ provider: string; 
 
 /** Fire a notification. Never throws — notifications must not break order flow. */
 export async function notify(input: NotifyInput) {
-  const result = await sendViaProvider(input);
+  // Respect the customer's email preference. The message is still written to
+  // the notifications log, so it shows in their account inbox either way.
+  let optedOut = false;
+  if (input.userId && input.type !== "welcome") {
+    const { data } = await adminClient().from("profiles").select("notify_email").eq("id", input.userId).maybeSingle();
+    optedOut = data?.notify_email === false;
+  }
+  const result: Awaited<ReturnType<typeof sendViaProvider>> = optedOut
+    ? { status: "logged", provider: "opt-out", error: "Customer has email notifications turned off" }
+    : await sendViaProvider(input);
   try {
     await adminClient()
       .from("notifications")

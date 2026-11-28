@@ -99,7 +99,18 @@ export async function submitRevisionAction(designInput: SaveDesignInput, orderId
   }
 }
 
-const UPLOAD_TYPES = ["application/pdf", "image/svg+xml", "image/png", "image/jpeg", "application/postscript", "application/illustrator"];
+const UPLOAD_TYPES = ["application/pdf", "image/svg+xml", "image/png", "image/jpeg", "application/postscript"];
+
+/** Identify artwork from its magic bytes. Modern .ai files are PDF-compatible (%PDF); legacy ones are PostScript. */
+function sniffArtwork(b: Uint8Array): string | null {
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  const head = new TextDecoder("utf-8", { fatal: false }).decode(b).replace(/^﻿/, "").trimStart();
+  if (head.startsWith("%PDF-")) return "application/pdf";
+  if (head.startsWith("%!PS-Adobe")) return "application/postscript";
+  if (/^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(head)) return "image/svg+xml";
+  return null;
+}
 
 /** Upload path: customer supplies finished artwork (PDF, SVG, AI, PNG, JPG). */
 export async function createUploadQuoteAction(input: {
@@ -114,10 +125,17 @@ export async function createUploadQuoteAction(input: {
     if (!user) return { ok: false, error: "Sign in to continue." };
     // the object must live in the caller's own folder of the artwork bucket
     if (!input.uploadPath.startsWith(`artwork/${user.id}/`)) return { ok: false, error: "Invalid upload." };
-    const ext = input.uploadName.split(".").pop()?.toLowerCase() ?? "";
-    if (!UPLOAD_TYPES.includes(input.uploadMime) && !["pdf", "svg", "ai", "png", "jpg", "jpeg"].includes(ext)) {
-      return { ok: false, error: "Upload a PDF, SVG, AI, PNG or JPG file." };
+    if (input.uploadPath.includes("..")) return { ok: false, error: "Invalid upload." };
+    // Never trust the browser's MIME claim or the file name: read the stored
+    // object and identify it from its first bytes.
+    const { data: blob, error: dlErr } = await adminClient().storage.from("artwork").download(input.uploadPath.slice("artwork/".length));
+    if (dlErr || !blob) return { ok: false, error: "We couldn't read the uploaded file — please try again." };
+    const sniffed = sniffArtwork(new Uint8Array(await blob.slice(0, 2048).arrayBuffer()));
+    if (!sniffed || !UPLOAD_TYPES.includes(sniffed)) {
+      await adminClient().storage.from("artwork").remove([input.uploadPath.slice("artwork/".length)]);
+      return { ok: false, error: "That file isn't a valid PDF, SVG, AI, PNG or JPG." };
     }
+    input = { ...input, uploadMime: sniffed };
     const product = await getProductByIdWith(adminClient(), input.productId);
     if (!product) return { ok: false, error: "Unknown product." };
     const check = validateConfig(product, input.config);

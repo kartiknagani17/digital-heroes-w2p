@@ -29,17 +29,17 @@ Payments: with `STRIPE_SECRET_KEY` (test mode) checkout is Stripe Checkout — u
 | PRD § | Requirement | Implementation |
 |---|---|---|
 | 03 | Visitor / customer / admin roles | Supabase Auth + `profiles.role`; RLS on every table; `/account/*` and `/admin/*` guarded in proxy, layouts **and** the database |
-| 04 | Parameter-driven catalogue, dynamic sizing | One `products` row per product with size limits, presets, shapes, materials, tiers — no SKU per size ([`supabase/migrations/0001_schema.sql`](supabase/migrations/0001_schema.sql)) |
+| 04 | Parameter-driven catalogue, dynamic sizing (size, material, orientation, quantity) | One `products` row per product with size limits, presets, shapes, materials, tiers — no SKU per size ([`supabase/migrations/0001_schema.sql`](supabase/migrations/0001_schema.sql)) |
 | 04/07 | Per-placeholder fitting | Shrink-to-fit → tracking → condense, with min/max size per text box ([`src/lib/design/text.ts`](src/lib/design/text.ts)) |
 | 05 | Instant pricing, volume discounts, VAT, Stripe | Pure pricing function shared by UI and server ([`src/lib/pricing.ts`](src/lib/pricing.ts)); server always re-prices; Stripe Checkout + signed webhook |
 | 05 | Xero-ready records | Xero sales-invoice CSV export + API-shaped mapping ([`src/lib/accounting/xero.ts`](src/lib/accounting/xero.ts)) |
-| 06 | Designer locked to print areas, live proof, uploads | SVG designer with move/resize/rotate constrained to the safe area, snapping, undo/redo, logos, CSV merge, preflight ([`src/components/designer`](src/components/designer)); upload path for PDF/SVG/AI/PNG |
-| 07 | Server-side print files + CSV merge, naming | [`src/lib/print/engine.ts`](src/lib/print/engine.ts) — vector CMYK PDF with bleed/crop marks/TrimBox, PNG at product DPI, one file per CSV row, merged PDF, ZIP + manifest, cut-contour SVG; `OrderID_PRODUCT_YYYYMMDD_OUTPUT` in per-order folders |
+| 06 | Designer locked to print areas, live proof, uploads | SVG designer with move/resize/rotate constrained to the safe area, snapping, undo/redo, logos, CSV merge, preflight ([`src/components/designer`](src/components/designer)); upload path for PDF/SVG/AI/PNG/JPG (type checked from the file bytes on the server, inline proof preview incl. PDF/AI). Round/oval products check the actual outlined ink against the curved safe zone — crossing it blocks checkout |
+| 07 | Server-side print files + CSV merge, naming | [`src/lib/print/engine.ts`](src/lib/print/engine.ts) — vector CMYK PDF with bleed/crop marks/TrimBox, PNG at product DPI, one file per CSV row, merged PDF, ZIP + manifest, cut-contour SVG; uploaded artwork also gets a print PDF (vector for PDF/AI) and PNG (raster/SVG uploads); `OrderID_PRODUCT_YYYYMMDD_OUTPUT` in per-order folders |
 | 08 | Versioned proofs, approval log, change requests, approval gate | `proofs` (v1, v2…) + append-only `proof_events` (who, when, IP, UA); files are generated **only** on approval |
 | 09/10 | Accounts, history, saved designs, one-click reorder, invoices | `/account` dashboard with all six required modules + inbox; reorder clones the approved proof and skips re-proofing |
-| 11 | Production dashboard | `/admin/jobs` searchable job DB (status/customer/date/product type), list + kanban board, ready-for-production indicator, file downloads, gated pipeline advance, reports, archive, users, products & templates, gallery, email log |
-| 12 | Boutique-industrial UI | Warm paper neutrals, one signal-orange accent, expanded geometric display type, crop-mark / CMYK motifs, product hub of equal tiles, live calculator, gallery by product family, mobile-first |
-| 13 | Email notifications | Order paid, proof ready, changes requested, approved, status updates, completion — via Resend or Brevo, always logged to `notifications` |
+| 11 | Production dashboard | `/admin/jobs` searchable job DB (status/customer/date/product type), list + kanban board, ready-for-production indicator, file downloads, gated pipeline advance, reports, archive, users, products & templates (create divisions and products in the console), gallery, email log |
+| 12 | Boutique-industrial UI | Cool slate neutrals with one confident blue accent (`#2563eb`) driving every call to action, expanded geometric display type, crop-mark / CMYK motifs, product hub of equal tiles, live calculator, gallery by product family, mobile-first |
+| 13 | Email notifications | Order paid, proof ready, changes requested, approved, status updates, completion — via Resend or Brevo, always logged to `notifications`; the customer’s email opt-out in Profile is honoured (messages still land in their account inbox) |
 
 ---
 
@@ -102,6 +102,7 @@ Text is converted to outlines with opentype.js from the same TTFs in the browser
 | `proofs` | v1, v2… frozen document/CSV/file snapshot + status |
 | `proof_events` | Approval log: issued / approved / changes requested / superseded, actor, IP, UA, note |
 | `print_files` | Generated production outputs and their storage paths |
+| `order_admin_notes` | Internal studio notes per job — admin-only (kept off `orders`, which customers can read) |
 | `notifications` | Every email sent (or logged) — powers the customer inbox and admin email log |
 | `gallery_items` | Photos of real work, or DesignDocs rendered live by the engine |
 | `v_order_report` | Reporting view (orders × items × products × divisions) |
@@ -136,9 +137,12 @@ VAT             = 20 % ; prices shown VAT-inclusive with the ex-VAT breakdown
 | Order of pay vs proof | Pay first, then proof (matches the PRD pipeline ORDER → ARTWORK → PROOF). Nothing is printed before approval; changes before approval are free. |
 | Who issues proofs | Designer artwork is preflighted server-side, so proof v1 is automatic. Uploaded files need a human prepress check, so they wait in ARTWORK for staff to issue v1 (optionally with a corrected file). |
 | Change requests | Customer can edit in the designer and resubmit (→ v n+1) or wait for the studio to issue a corrected proof. Superseded versions are kept. |
-| Reorders | Clone the approved proof into a new quote at **current** prices; after payment it is auto-approved (logged as such) and goes straight to production. |
+| Reorders | Clone the approved proof into a new quote at **current** prices; after payment the original approved snapshot (not the editable design row) is re-proofed, auto-approved (logged as such) and goes straight to production. |
+| Changes after payment | A paid job’s artwork can be revised freely, but size, shape and CSV row count are locked to what was paid; a bigger job needs a new order. The payment gateway must capture exactly the current order total — a stale checkout session is refused and escalated to staff. |
+| Orientation | A configured option (portrait / landscape swaps width and height), not a separate SKU; price is area-based so it doesn’t change. Presets are valid either way round. |
+| Uploaded artwork outputs | PDF and PDF-compatible .ai are placed as **vector** on a production page with bleed/trim boxes and crop marks (no PNG — rasterising a customer PDF would degrade it). PNG/JPG/SVG uploads go through the same renderer as designer artwork → PDF + PNG + cut line. Legacy PostScript .ai is passed through as SOURCE for manual prepress. |
 | Variable data quantity | Quantity = CSV rows × copies per row (min order still applies). Max 2,000 rows/order; above 50 rows, per-row files are delivered in the ZIP rather than as individual downloads. |
-| "Unprintable artwork cannot be created" | Elements are clamped to the safe area live in the designer *and* re-clamped on the server; text that cannot fit even at min size is a blocking preflight error. Background elements may opt into the bleed. |
+| "Unprintable artwork cannot be created" | Elements are clamped to the safe area live in the designer *and* re-clamped on the server; text that cannot fit even at min size is a blocking preflight error. On circles/ovals the outlined glyphs are checked against the curved safe zone (blocking). Background elements may opt into the bleed. |
 | Mono products (stamps, engraving) | Palette restricted to the product's inks; stamps are designed right-reading and mirrored automatically in production files. |
 | Email verification | Sign-up creates confirmed accounts server-side (avoids Supabase's shared-SMTP rate limit blocking reviewers). Transactional emails go through our own provider + log. |
 | Email provider | Resend or Brevo via env; with no key, messages are still logged and shown in the customer inbox / admin email log. |

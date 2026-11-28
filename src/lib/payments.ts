@@ -59,7 +59,7 @@ export async function confirmStripeSession(sessionId: string, orderId: string) {
   if (!s) return false;
   const session = await s.checkout.sessions.retrieve(sessionId);
   if (session.payment_status === "paid" && session.metadata?.order_id === orderId) {
-    await markOrderPaid(orderId, "stripe", String(session.payment_intent ?? session.id));
+    await markOrderPaid(orderId, "stripe", String(session.payment_intent ?? session.id), { amountMinor: session.amount_total, currency: session.currency });
     return true;
   }
   return false;

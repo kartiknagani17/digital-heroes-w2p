@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { serverEnv } from "@/lib/env";
-import { markOrderPaid } from "@/lib/orders/service";
+import { markOrderPaid, WorkflowError } from "@/lib/orders/service";
 import { stripeClient } from "@/lib/payments";
 
 export const maxDuration = 60;
@@ -23,7 +23,12 @@ export async function POST(req: Request) {
     const session = event.data.object as Stripe.Checkout.Session;
     const orderId = session.metadata?.order_id;
     if (orderId && session.payment_status === "paid") {
-      await markOrderPaid(orderId, "stripe", String(session.payment_intent ?? session.id));
+      try {
+        await markOrderPaid(orderId, "stripe", String(session.payment_intent ?? session.id), { amountMinor: session.amount_total, currency: session.currency });
+      } catch (e) {
+        // amount mismatch is logged + escalated to staff inside markOrderPaid; don't make Stripe retry it
+        if (!(e instanceof WorkflowError)) throw e;
+      }
     }
   }
   return NextResponse.json({ received: true });

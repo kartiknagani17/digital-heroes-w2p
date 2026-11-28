@@ -30,9 +30,13 @@ export interface JobRow {
 
 /** Shared loader for the job database and the archive. */
 export async function loadJobs(sp: JobFilters, archive = false): Promise<JobRow[]> {
-  let query = adminClient()
+  const db = adminClient();
+  // every filter runs in the database, so jobs older than the newest 500 are still found
+  let query = db
     .from("orders")
-    .select("id, order_number, status, payment_status, total_inc_vat, files_ready, archived, created_at, updated_at, reorder_of, profiles(email, full_name, company), order_items(quantity, artwork_source, product_snapshot, config), proofs(version, status)")
+    .select(
+      `id, order_number, status, payment_status, total_inc_vat, files_ready, archived, created_at, updated_at, reorder_of, profiles(email, full_name, company), order_items${sp.division ? "!inner" : ""}(quantity, artwork_source, product_snapshot, config), proofs(version, status)`,
+    )
     .order("created_at", { ascending: false })
     .limit(500);
   if (archive) query = query.eq("status", "completed");
@@ -41,16 +45,26 @@ export async function loadJobs(sp: JobFilters, archive = false): Promise<JobRow[
   if (sp.from) query = query.gte("created_at", `${sp.from}T00:00:00Z`);
   if (sp.to) query = query.lte("created_at", `${sp.to}T23:59:59Z`);
   if (sp.ready === "1") query = query.eq("files_ready", true);
-  const { data } = await query;
-  let rows = (data ?? []) as unknown as JobRow[];
-  if (sp.division) rows = rows.filter((r) => r.order_items[0]?.product_snapshot.division_slug === sp.division);
-  if (sp.q?.trim()) {
-    const q = sp.q.trim().toLowerCase();
-    rows = rows.filter((r) =>
-      [r.order_number, r.profiles?.email, r.profiles?.full_name, r.profiles?.company, r.order_items[0]?.product_snapshot.name].some((v) => v?.toLowerCase().includes(q)),
-    );
+  if (sp.division) query = query.eq("order_items.product_snapshot->>division_slug", sp.division);
+
+  // free-text search: order number, customer (email / name / company) or product name
+  const q = (sp.q ?? "").trim().replace(/[%*,()"\\]/g, " ").trim().slice(0, 60);
+  if (q) {
+    const like = `%${q}%`;
+    const [{ data: users }, { data: items }] = await Promise.all([
+      db.from("profiles").select("id").or(`email.ilike.${like},full_name.ilike.${like},company.ilike.${like}`).limit(200),
+      db.from("order_items").select("order_id").ilike("product_snapshot->>name", like).limit(500),
+    ]);
+    const parts = [`order_number.ilike.${like}`];
+    const uids = (users ?? []).map((u: { id: string }) => u.id);
+    const oids = (items ?? []).map((i: { order_id: string }) => i.order_id);
+    if (uids.length) parts.push(`user_id.in.(${uids.join(",")})`);
+    if (oids.length) parts.push(`id.in.(${oids.join(",")})`);
+    query = query.or(parts.join(","));
   }
-  return rows;
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as JobRow[];
 }
 
 export function ReadyIndicator({ job }: { job: Pick<JobRow, "files_ready" | "status" | "proofs"> }) {

@@ -48,13 +48,21 @@ export function OrderArtwork({
   }
   if (upload) {
     const isImg = upload.mime?.startsWith("image/") && upload.url;
+    // PDF and PDF-compatible .ai files: show the first page in the browser's PDF viewer
+    const isPdf = !isImg && upload.url && (upload.mime === "application/pdf" || /\.(pdf|ai)$/i.test(upload.name));
+    const icon = <FileText size={56} strokeWidth={1.2} className="text-muted" />;
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3 text-center">
         {isImg ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={upload.url!} alt={upload.name} className="max-h-64 rounded shadow" />
+        ) : isPdf ? (
+          <object data={`${upload.url}#toolbar=0&navpanes=0&view=Fit`} type="application/pdf" aria-label={`Preview of ${upload.name}`} className="h-72 w-full max-w-md rounded border border-line bg-white shadow">
+            {/* shown when the browser can't render PDFs inline (e.g. some mobile browsers) */}
+            <div className="grid h-full place-items-center">{icon}</div>
+          </object>
         ) : (
-          <FileText size={56} strokeWidth={1.2} className="text-muted" />
+          icon
         )}
         <div className="text-sm font-semibold">{upload.name}</div>
         {upload.url && (

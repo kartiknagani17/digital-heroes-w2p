@@ -5,6 +5,7 @@ import type { ProductConfig, ProductFull } from "@/lib/catalog/types";
 import { validateConfig } from "@/lib/catalog/validate";
 import type { ShapeKind } from "@/lib/design/types";
 import { calculatePrice, formatMoney, formatUnit } from "@/lib/pricing";
+import { matchesPreset, orientationOf, withOrientation } from "@/lib/catalog/config";
 export { initialConfig } from "@/lib/catalog/config";
 
 export function priceOf(p: ProductFull, c: ProductConfig) {
@@ -40,7 +41,8 @@ export function ConfigControls({
 }) {
   const p = product;
   const set = (patch: Partial<ProductConfig>) => onChange({ ...config, ...patch });
-  const isCustomSize = !p.size_presets.some((s) => s.widthMm === config.widthMm && s.heightMm === config.heightMm);
+  const isCustomSize = !p.size_presets.some((s) => matchesPreset(s, config.widthMm, config.heightMm));
+  const orientation = orientationOf(config);
   const errors = validateConfig(p, config).errors;
   const quick = [...new Set([p.min_qty, ...p.tiers.map((t) => t.min_qty)])].filter((q) => q <= p.max_qty).slice(0, 6);
 
@@ -51,7 +53,7 @@ export function ConfigControls({
         <legend className="label">Size</legend>
         <div className="flex flex-wrap gap-2">
           {p.size_presets.map((s) => {
-            const active = s.widthMm === config.widthMm && s.heightMm === config.heightMm && (!s.shape || s.shape === config.shape || !p.shapes.includes(s.shape));
+            const active = matchesPreset(s, config.widthMm, config.heightMm) && (!s.shape || s.shape === config.shape || !p.shapes.includes(s.shape));
             return (
               <button
                 type="button"
@@ -96,6 +98,37 @@ export function ConfigControls({
           </div>
         )}
       </fieldset>
+
+      {/* ORIENTATION — same size either way round; price is area-based so it doesn't change */}
+      {orientation !== "square" && config.shape !== "circle" && (
+        <fieldset>
+          <legend className="label">Orientation</legend>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Orientation">
+            {(["portrait", "landscape"] as const).map((o) => (
+              <button
+                type="button"
+                key={o}
+                role="radio"
+                aria-checked={orientation === o}
+                onClick={() => set(withOrientation(config, o))}
+                className={clsx(
+                  "flex items-center justify-center gap-2 rounded-xl border-[1.5px] px-3 py-2 text-sm capitalize transition",
+                  orientation === o ? "border-fg bg-surface-2 font-semibold shadow-sm" : "border-line hover:border-black/50",
+                )}
+              >
+                <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+                  {o === "portrait" ? (
+                    <rect x="7" y="4" width="10" height="16" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                  ) : (
+                    <rect x="4" y="7" width="16" height="10" rx="1.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                  )}
+                </svg>
+                {o}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
 
       {/* SHAPE */}
       {p.shapes.length > 1 && (

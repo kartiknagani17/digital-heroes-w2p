@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import { Download, FileArchive, FileImage, FileText, Lock, Scissors } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -27,6 +28,7 @@ const KIND: Record<string, { label: string; icon: typeof FileText }> = {
 };
 
 export default async function AdminJob({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const { id } = await params;
   const order = await getOrderAsAdmin(id);
   if (!order) notFound();

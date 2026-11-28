@@ -184,6 +184,57 @@ function drawMarks(page: PDFPage, pdf: PDFDocument, g: { W: number; H: number; b
 
 const helv = new WeakMap<PDFDocument, PDFFont>();
 
+/**
+ * Place the first page of a customer-supplied PDF (or PDF-compatible .ai) on a
+ * production page: same bleed / trim boxes and crop marks as designer output.
+ * The artwork stays vector. If its aspect ratio matches the bleed size it is
+ * treated as already including bleed; otherwise it is fitted (contain) to trim.
+ */
+export async function addUploadedPdfPage(
+  pdf: PDFDocument,
+  o: { source: Uint8Array; widthMm: number; heightMm: number; bleedMm: number; mirror?: boolean; info?: string },
+): Promise<{ page: PDFPage; includesBleed: boolean }> {
+  const [art] = await pdf.embedPdf(o.source, [0]);
+  const b = o.bleedMm;
+  const W = o.widthMm;
+  const H = o.heightMm;
+  const slug = SLUG;
+  const pageW = (W + 2 * b + 2 * slug) * K;
+  const pageH = (H + 2 * b + 2 * slug) * K;
+  const page = pdf.addPage([pageW, pageH]);
+  page.setBleedBox(slug * K, slug * K, (W + 2 * b) * K, (H + 2 * b) * K);
+  page.setTrimBox((slug + b) * K, (slug + b) * K, W * K, H * K);
+
+  const ar = art.width / art.height;
+  const includesBleed = b > 0 && Math.abs(ar - (W + 2 * b) / (H + 2 * b)) < Math.abs(ar - W / H);
+  const boxW = (includesBleed ? W + 2 * b : W) * K;
+  const boxH = (includesBleed ? H + 2 * b : H) * K;
+  const s = Math.min(boxW / art.width, boxH / art.height);
+  const w = art.width * s;
+  const h = art.height * s;
+  const x = (pageW - w) / 2;
+  const y = (pageH - h) / 2;
+  const name = page.node.newXObject("EmbeddedPdfPage", art.ref);
+  page.pushOperators(
+    pushGraphicsState(),
+    // clip to the bleed box so oversize artwork never spills into the slug
+    moveTo(slug * K, slug * K),
+    lineTo(pageW - slug * K, slug * K),
+    lineTo(pageW - slug * K, pageH - slug * K),
+    lineTo(slug * K, pageH - slug * K),
+    closePath(),
+    clip(),
+    endPath(),
+    // stamps / engraving: mirror about the page centre
+    ...(o.mirror ? [cm([-1, 0, 0, 1, pageW, 0])] : []),
+    cm([s, 0, 0, s, x, y]),
+    drawObject(name),
+    popGraphicsState(),
+  );
+  drawMarks(page, pdf, { W, H, b, slug, pageH, info: o.info });
+  return { page, includesBleed };
+}
+
 export async function newPdf(title: string) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(title);

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { loadJobs, type JobFilters } from "@/components/admin/jobs";
@@ -9,6 +10,7 @@ export const metadata: Metadata = { title: "Archive" };
 
 /** Completed work, retained with its approved artwork and files for fast repeat & event orders. */
 export default async function ArchivePage({ searchParams }: { searchParams: Promise<JobFilters> }) {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const sp = await searchParams;
   const [jobs, { data: divisions }] = await Promise.all([loadJobs(sp, true), adminClient().from("divisions").select("slug, name").order("sort")]);
   return (

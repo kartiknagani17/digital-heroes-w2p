@@ -589,8 +589,9 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
                     <div className="grid grid-cols-2 gap-2">
                       {templates.map((t) => (
                         <button key={t.id} onClick={() => applyTemplate(t)} className="rounded-lg border border-line bg-surface-2 p-1.5 text-left text-xs hover:border-fg">
-                          <div className="grid h-16 place-items-center">
-                            <DocPreview doc={t.document} spec={spec} className="max-h-16 w-full" />
+                          <div className="grid h-16 place-items-center overflow-hidden">
+                            {/* fixed height: the SVG letterboxes inside it, so square/round templates can't spill out of the card */}
+                            <DocPreview doc={t.document} spec={spec} className="h-16 w-full" />
                           </div>
                           <div className="mt-1 truncate font-semibold">{t.name}</div>
                         </button>
@@ -601,7 +602,16 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
               </div>
             ))}
 
-          {tab === "product" && (
+          {tab === "product" && revisionOrderId && (
+            <div className="space-y-3 p-4 text-sm">
+              <h3 className="text-base font-semibold">Product locked</h3>
+              <p className="text-muted">
+                This order is already paid, so size, shape and quantity are fixed at {effectiveConfig.widthMm} × {effectiveConfig.heightMm} mm, {effectiveConfig.quantity.toLocaleString()} units
+                {vars?.rows?.length ? ` (CSV revisions may keep or reduce the row count)` : ""}. Edit the artwork freely — for a different size, place a new order.
+              </p>
+            </div>
+          )}
+          {tab === "product" && !revisionOrderId && (
             <div className="space-y-5 p-4">
               <ConfigControls
                 product={product}

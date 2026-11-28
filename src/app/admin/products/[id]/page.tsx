@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/auth";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,6 +11,7 @@ import { adminClient } from "@/lib/supabase/admin";
 export const metadata: Metadata = { title: "Edit product" };
 
 export default async function AdminProduct({ params }: { params: Promise<{ id: string }> }) {
+  await requireAdmin(); // defence in depth: never rely on the layout alone
   const { id } = await params;
   const db = adminClient();
   const product = await getProductByIdWith(db, id);
