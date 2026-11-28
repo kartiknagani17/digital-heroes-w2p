@@ -15,6 +15,7 @@ export function Swatches({ value, onChange, spec, allowNone = false }: { value: 
         <button
           type="button"
           title="None"
+          aria-label="No colour"
           onClick={() => onChange("none")}
           className={clsx("h-7 w-7 rounded-full border bg-[linear-gradient(45deg,transparent_45%,#d0342c_45%,#d0342c_55%,transparent_55%)]", value === "none" ? "ring-2 ring-fg ring-offset-2" : "border-line")}
         />
@@ -24,6 +25,8 @@ export function Swatches({ value, onChange, spec, allowNone = false }: { value: 
           type="button"
           key={c}
           title={mono ? spec.inks!.find((i) => i.hex === c)?.name : c}
+          aria-label={`Colour ${mono ? spec.inks!.find((i) => i.hex === c)?.name ?? c : c}`}
+          aria-pressed={value.toLowerCase() === c.toLowerCase()}
           onClick={() => onChange(c)}
           className={clsx("h-7 w-7 rounded-full border border-black/15 transition", value.toLowerCase() === c.toLowerCase() && "ring-2 ring-fg ring-offset-2")}
           style={{ background: c }}

@@ -296,7 +296,15 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
         setVars({ fileName: file.name, headers, rows: res.data });
         setRowIdx(0);
         setDirty(true);
-        setToast({ tone: "ok", text: `${res.data.length} rows loaded — quantity set to ${res.data.length * (config.copiesPerRow ?? 1)}.` });
+        {
+          // must match effectiveConfig / the server: rows × copies, but never below the product minimum
+          const merged = res.data.length * (config.copiesPerRow ?? 1);
+          const qty = Math.max(product.min_qty, merged);
+          setToast({
+            tone: "ok",
+            text: `${res.data.length} rows loaded — quantity set to ${qty.toLocaleString()}${qty > merged ? ` (minimum order is ${product.min_qty})` : ""}.`,
+          });
+        }
       },
       error: (err) => setToast({ tone: "bad", text: err.message }),
     });
@@ -463,7 +471,7 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
           <button className="grid h-9 w-9 place-items-center rounded-lg hover:bg-surface-2" onClick={redo} aria-label="Redo" title="Redo (Ctrl+Y)">
             <Redo2 size={17} />
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => setShowProof(true)}>
+          <button className="btn btn-sm btn-ghost" onClick={() => setShowProof(true)} aria-label="Proof preview">
             <Eye size={15} /> <span className="hidden sm:inline">Proof preview</span>
           </button>
           {isAdmin && (
@@ -471,7 +479,7 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
               {busy === "template" ? <Loader2 size={15} className="animate-spin" /> : null} <span className="hidden sm:inline">Save as</span> template
             </button>
           )}
-          <button className="btn btn-sm btn-ghost" onClick={save} disabled={busy !== null}>
+          <button className="btn btn-sm btn-ghost" onClick={save} disabled={busy !== null} aria-label={signedIn ? (dirty ? "Save design" : "Design saved") : "Sign in to save"}>
             {busy === "save" ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
             <span className="hidden sm:inline">{signedIn ? (dirty ? "Save" : "Saved") : "Sign in to save"}</span>
           </button>
@@ -530,9 +538,9 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
           </div>
           {vars?.rows?.length ? (
             <div className="mt-3 flex items-center gap-2 rounded-full bg-surface-2 px-2 py-1 text-xs shadow-sm">
-              <button className="rounded-full px-2 py-1 hover:bg-surface-2" onClick={() => setRowIdx((i) => Math.max(0, i - 1))}>‹</button>
+              <button className="rounded-full px-2 py-1 hover:bg-surface-2" onClick={() => setRowIdx((i) => Math.max(0, i - 1))} aria-label="Previous CSV row">‹</button>
               <span className="num font-mono">Row {rowIdx + 1} / {vars.rows.length}</span>
-              <button className="rounded-full px-2 py-1 hover:bg-surface-2" onClick={() => setRowIdx((i) => Math.min(vars.rows.length - 1, i + 1))}>›</button>
+              <button className="rounded-full px-2 py-1 hover:bg-surface-2" onClick={() => setRowIdx((i) => Math.min(vars.rows.length - 1, i + 1))} aria-label="Next CSV row">›</button>
             </div>
           ) : null}
         </div>
@@ -618,7 +626,13 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
                 config={effectiveConfig}
                 onChange={changeConfig}
                 compact
-                lockQuantity={vars?.rows?.length ? `${vars.rows.length} rows × ${config.copiesPerRow ?? 1} copies = ${effectiveConfig.quantity.toLocaleString()} (set by CSV)` : null}
+                lockQuantity={
+                  vars?.rows?.length
+                    ? `${vars.rows.length} rows × ${config.copiesPerRow ?? 1} copies${
+                        effectiveConfig.quantity > vars.rows.length * (config.copiesPerRow ?? 1) ? ` → ${effectiveConfig.quantity.toLocaleString()} (minimum order)` : ` = ${effectiveConfig.quantity.toLocaleString()}`
+                      } (set by CSV)`
+                    : null
+                }
               />
               <PriceBox product={product} config={effectiveConfig} />
             </div>
