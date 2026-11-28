@@ -17,6 +17,7 @@ import "server-only";
  */
 import { env, paymentsMode, serverEnv } from "./env";
 import { markOrderPaid, WorkflowError } from "./orders/service";
+import { adminClient } from "./supabase/admin";
 
 interface CheckoutOrder {
   id: string;
@@ -24,6 +25,7 @@ interface CheckoutOrder {
   total_inc_vat: number | string;
   currency: string;
   description: string;
+  payment_ref?: string | null;
 }
 
 const apiBase = () => (serverEnv().paypalEnv === "live" ? "https://api-m.paypal.com" : "https://api-m.sandbox.paypal.com");
@@ -64,13 +66,36 @@ async function paypal<T>(path: string, init: { method: "GET" | "POST"; body?: un
 
 const money = (v: number | string) => Number(v).toFixed(2);
 
+/**
+ * While an order is unpaid, its PayPal order id (and the total it was created
+ * for) is kept in orders.payment_ref as `PAYPAL-ORDER:<id>:<total>`; once paid,
+ * markOrderPaid replaces it with the capture id.
+ */
+const PENDING_REF = /^PAYPAL-ORDER:([A-Z0-9]{5,40}):(\d+\.\d{2})$/;
+
 export async function createCheckout(order: CheckoutOrder): Promise<{ url: string; mode: "paypal" | "simulated" }> {
   if (paymentsMode() === "simulated") return { url: `/checkout/${order.id}?simulate=1`, mode: "simulated" };
   const total = money(order.total_inc_vat);
+
+  // Reuse the PayPal order from an earlier attempt when it is still for this
+  // exact total — and settle it if the buyer already approved or paid it
+  // (e.g. the return page never loaded) instead of opening a second payment.
+  const prev = order.payment_ref?.match(PENDING_REF);
+  if (prev && prev[2] === total) {
+    const existing = await paypal<PayPalOrder>(`/v2/checkout/orders/${prev[1]}`, { method: "GET" });
+    const status = existing.ok ? existing.data.status : "";
+    if (status === "COMPLETED" || status === "APPROVED") {
+      const r = await capturePayPalReturn(order.id, prev[1]);
+      if (r.result === "paid" || r.result === "pending") return { url: `/checkout/success?order=${order.id}`, mode: "paypal" };
+      if (r.result === "retry") return { url: r.url, mode: "paypal" };
+    } else if (status === "CREATED" || status === "PAYER_ACTION_REQUIRED") {
+      return { url: approvalUrl(prev[1]), mode: "paypal" };
+    }
+    // VOIDED / expired / unreadable → fall through and start a fresh PayPal order
+  }
+
   const { ok, data } = await paypal<{ id?: string; links?: { rel: string; href: string }[]; message?: string; details?: { description?: string }[] }>("/v2/checkout/orders", {
     method: "POST",
-    // same order + same total → PayPal returns the same order instead of creating a duplicate
-    requestId: `dh-${order.id}-${total}`,
     body: {
       intent: "CAPTURE",
       purchase_units: [
@@ -94,11 +119,36 @@ export async function createCheckout(order: CheckoutOrder): Promise<{ url: strin
       },
     },
   });
-  // A retry after a declined card returns the same (already approved) PayPal
-  // order, which has no approval link — send the buyer back to it on PayPal.
-  const approve = data.links?.find((l) => l.rel === "payer-action" || l.rel === "approve")?.href ?? (ok && data.id ? approvalUrl(data.id) : undefined);
-  if (!ok || !approve) throw new WorkflowError(`Could not start PayPal checkout: ${data.details?.[0]?.description ?? data.message ?? "unknown error"}`);
+  const approve = data.links?.find((l) => l.rel === "payer-action" || l.rel === "approve")?.href;
+  if (!ok || !approve || !data.id) throw new WorkflowError(`Could not start PayPal checkout: ${data.details?.[0]?.description ?? data.message ?? "unknown error"}`);
+  await adminClient()
+    .from("orders")
+    .update({ payment_provider: "paypal", payment_ref: `PAYPAL-ORDER:${data.id}:${total}` })
+    .eq("id", order.id)
+    .eq("payment_status", "unpaid");
   return { url: approve, mode: "paypal" };
+}
+
+/**
+ * Bring an unpaid order up to date with PayPal. A capture can be PENDING (e.g.
+ * the merchant account must accept a currency, or PayPal is reviewing it) and
+ * complete later; this is called whenever the order is viewed, so it is marked
+ * paid as soon as PayPal settles — no webhook to configure. Also settles an
+ * approval whose return page never loaded. Never throws.
+ */
+export async function syncPayPalPayment(order: { id: string; payment_status: string; payment_ref?: string | null }): Promise<"paid" | "pending" | "none"> {
+  try {
+    if (order.payment_status === "paid") return "paid";
+    const m = paymentsMode() === "paypal" ? order.payment_ref?.match(PENDING_REF) : null;
+    if (!m) return "none";
+    const existing = await paypal<PayPalOrder>(`/v2/checkout/orders/${m[1]}`, { method: "GET" });
+    if (!existing.ok || !["COMPLETED", "APPROVED"].includes(existing.data.status)) return "none";
+    const r = await capturePayPalReturn(order.id, m[1]);
+    return r.result === "paid" ? "paid" : r.result === "pending" ? "pending" : "none";
+  } catch (e) {
+    console.error("paypal sync", e);
+    return "none";
+  }
 }
 
 /** PayPal's hosted page for an existing order (used to choose another way to pay). */

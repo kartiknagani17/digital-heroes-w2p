@@ -36,7 +36,7 @@ export async function startCheckoutAction(orderId: string): Promise<Result<{ url
     if (order.status !== "quote") throw new WorkflowError("This order can no longer be paid.");
     const item = order.order_items[0];
     const { url } = await createCheckout(
-      { id: order.id, order_number: order.order_number, total_inc_vat: order.total_inc_vat, currency: order.currency, description: `${item.product_snapshot.name} × ${item.quantity}` });
+      { id: order.id, order_number: order.order_number, total_inc_vat: order.total_inc_vat, currency: order.currency, description: `${item.product_snapshot.name} × ${item.quantity}`, payment_ref: order.payment_ref });
     return { ok: true, url };
   } catch (e) {
     return fail(e);

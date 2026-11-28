@@ -1,3 +1,4 @@
+import { syncPayPalPayment } from "@/lib/payments";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -17,6 +18,9 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   await requireUser(`/checkout/${orderId}`);
   const order = await getMyOrder(orderId);
   if (!order) notFound();
+  // a PayPal payment may have cleared since the customer left PayPal
+  const sync = await syncPayPalPayment(order);
+  if (sync === "paid") redirect(`/checkout/success?order=${orderId}`);
   if (order.payment_status === "paid" || order.status !== "quote") redirect(`/account/orders/${orderId}`);
   const item = order.items[0];
   const product = await getProductById(item.product_id);
@@ -34,7 +38,14 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
           <Notice tone="warn">Payment was cancelled — your quote is saved. You can pay whenever you&apos;re ready.</Notice>
         </div>
       )}
-      {sp.payment === "failed" && (
+      {sync === "pending" && (
+        <div className="mb-6">
+          <Notice tone="warn">
+            PayPal has received your payment and is still clearing it. There&apos;s nothing more to pay — this page and your dashboard update automatically once PayPal confirms it.
+          </Notice>
+        </div>
+      )}
+      {sp.payment === "failed" && sync !== "pending" && (
         <div className="mb-6">
           <Notice tone="warn">PayPal didn&apos;t complete the payment, so nothing was charged. Please try again — your quote is saved.</Notice>
         </div>
@@ -97,7 +108,9 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
             </dl>
             <div className="mt-5 border-t border-black/15 pt-4 text-xs text-fg/50">Price confirmed — no surprises at checkout. Pay per order, no subscription.</div>
           </div>
-          {sp.simulate && mode === "simulated" ? (
+          {sync === "pending" ? (
+            <p className="rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-fg-2">Payment pending with PayPal — no further payment needed.</p>
+          ) : sp.simulate && mode === "simulated" ? (
             <SimulatedGateway orderId={order.id} total={formatMoney(order.total_inc_vat)} />
           ) : (
             <PayButton orderId={order.id} mode={mode} total={formatMoney(order.total_inc_vat)} />

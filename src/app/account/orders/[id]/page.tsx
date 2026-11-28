@@ -1,3 +1,4 @@
+import { syncPayPalPayment } from "@/lib/payments";
 import { FileDown, PenTool } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -18,8 +19,9 @@ const ACTION_LABEL: Record<string, string> = { issued: "Proof issued", approved:
 
 export default async function OrderDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ revised?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const order = await getMyOrder(id); // RLS: only the owner gets a row
+  let order = await getMyOrder(id); // RLS: only the owner gets a row
   if (!order) notFound();
+  if ((await syncPayPalPayment(order)) === "paid") order = (await getMyOrder(id))!;
   const item = order.items[0];
   const spec = item.product_snapshot.print_spec;
   const latest = order.proofs[0];
