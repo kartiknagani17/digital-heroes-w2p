@@ -12,7 +12,7 @@ export function QuantityEditor({ orderId, quantity, min, max, locked }: { orderI
   if (locked) return <span className="num font-semibold">{quantity.toLocaleString()}</span>;
   return (
     <span className="inline-flex items-center gap-2">
-      <input type="number" className="field num w-28 py-1.5" min={min} max={max} value={q} onChange={(e) => setQ(Math.floor(Number(e.target.value)))} />
+      <input type="number" aria-label="Quantity" className="field num w-28 py-1.5" min={min} max={max} value={q} onChange={(e) => setQ(Math.floor(Number(e.target.value)))} />
       {q !== quantity && (
         <button
           className="btn btn-sm btn-dark"
@@ -75,8 +75,7 @@ export function SimulatedGateway({ orderId, total }: { orderId: string; total: s
         <CreditCard size={18} /> Simulated payment gateway
       </div>
       <p className="text-sm text-muted">
-        No Stripe key is configured on this deployment, so payments are simulated. No card details are collected and nothing is charged. With
-        <code className="mx-1 rounded bg-surface-2 px-1">STRIPE_SECRET_KEY</code>set, this step is Stripe Checkout.
+        Card payments aren’t switched on for this demo, so this step is simulated: no card details are collected and nothing is charged. Live, this step is Stripe’s secure hosted checkout.
       </p>
       <button
         className="btn btn-dark mt-4 w-full"

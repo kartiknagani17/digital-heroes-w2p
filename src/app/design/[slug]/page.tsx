@@ -26,10 +26,17 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
     const supabase = await createClient();
     const { data: design } = await supabase.from("designs").select("*").eq("id", sp.design).maybeSingle();
     if (!design || design.product_id !== product.id || !design.document) notFound();
+    let config = design.config as ProductConfig;
+    if (sp.revision) {
+      // Revising a paid order: what was paid for (size, material, quantity) lives on
+      // the order line, which may differ from the design if the quote was re-priced.
+      const { data: item } = await supabase.from("order_items").select("config").eq("order_id", sp.revision).eq("design_id", design.id).maybeSingle();
+      if (item?.config) config = item.config as ProductConfig;
+    }
     initial = {
       designId: design.id as string,
       name: design.name as string,
-      config: initialConfig(product, design.config as ProductConfig),
+      config: initialConfig(product, config),
       document: design.document as DesignDoc,
       variableData: (design.variable_data as VariableData | null) ?? null,
       templateId: design.template_id as string | null,

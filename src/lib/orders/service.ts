@@ -209,6 +209,8 @@ export async function updateQuoteQuantity(userId: string, orderId: string, quant
   const check = validateConfig(product, { ...item.config, quantity });
   if (!check.ok) throw new WorkflowError(check.errors.join(" "));
   const price = await priceFor(product, check.config);
+  // keep the saved design in step, so reopening it (or revising the order) shows the quantity actually bought
+  if (item.design_id) await db.from("designs").update({ config: check.config }).eq("id", item.design_id);
   await db
     .from("order_items")
     .update({
@@ -482,7 +484,9 @@ export async function approveProof(proofId: string, actor: Actor, meta: Decision
     user_agent: meta.ua,
   });
   const { data: item } = await db.from("order_items").select("design_id").eq("id", proof.order_item_id).single();
-  if (item?.design_id) await db.from("designs").update({ approved_at: now, is_saved: true }).eq("id", item.design_id);
+  // A reorder's design row is an internal copy of artwork already saved on the
+  // original job — don't add it to Saved designs again (one entry per design).
+  if (item?.design_id) await db.from("designs").update(proof.orders.reorder_of ? { approved_at: now } : { approved_at: now, is_saved: true }).eq("id", item.design_id);
 
   await transitionOrder(proof.order_id, "production", actor, `Proof v${proof.version} approved`, { silent: true });
 

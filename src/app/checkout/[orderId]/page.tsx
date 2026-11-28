@@ -100,9 +100,24 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
           <ol className="card space-y-2 p-5 text-sm">
             <li className="eyebrow mb-1">What happens next</li>
             <li>1 · Payment confirmed — you&apos;ll get an email receipt.</li>
-            <li>2 · Proof v1 lands in your dashboard for approval.</li>
-            <li>3 · Approve (or request changes) — files unlock only on approval.</li>
-            <li>4 · We print, finish and dispatch.</li>
+            {order.reorder_of ? (
+              <>
+                <li>2 · Your previously approved artwork goes straight to production — no new proof needed.</li>
+                <li>3 · We print, finish and dispatch.</li>
+              </>
+            ) : item.artwork_source === "designer" ? (
+              <>
+                <li>2 · Proof v1 lands in your dashboard for approval.</li>
+                <li>3 · Approve (or request changes) — files unlock only on approval.</li>
+                <li>4 · We print, finish and dispatch.</li>
+              </>
+            ) : (
+              <>
+                <li>2 · Our studio checks your uploaded file and sends proof v1 for approval.</li>
+                <li>3 · Approve (or request changes) — files unlock only on approval.</li>
+                <li>4 · We print, finish and dispatch.</li>
+              </>
+            )}
           </ol>
           <Link href="/account" className="block text-center text-sm text-muted hover:text-fg">
             Save for later — it&apos;s in your dashboard
