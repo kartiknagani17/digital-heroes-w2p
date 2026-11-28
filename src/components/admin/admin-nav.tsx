@@ -17,7 +17,7 @@ const LINKS = [
 export function AdminNav({ email }: { email: string }) {
   const path = usePathname();
   return (
-    <aside className="lg:sticky lg:top-24 lg:self-start">
+    <aside className="min-w-0 lg:sticky lg:top-24 lg:self-start">
       <div className="mb-3 hidden rounded-2xl glow-border bg-surface-2 p-4 text-fg lg:block">
         <div className="eyebrow text-muted!">Production console</div>
         <div className="mt-1 truncate text-sm">{email}</div>

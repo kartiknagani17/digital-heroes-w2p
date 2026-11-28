@@ -25,7 +25,7 @@ export default async function DesignsPage() {
           <p className="max-w-sm text-sm text-muted">Every design you save — and every approved proof — is stored here for fast repeat orders.</p>
         </Empty>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {designs.map((d) => {
             const prod = d.products as unknown as { name: string; slug: string; print_spec: PrintSpec; product_materials: { id: string; name: string; swatch: string }[] };
             const c = d.config as { widthMm: number; heightMm: number; quantity: number; shape: string; materialId: string };

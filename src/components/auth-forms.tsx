@@ -44,7 +44,7 @@ export function SignupForm({ next }: { next: string }) {
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="full_name">Full name</label>
           <input id="full_name" name="full_name" autoComplete="name" required className="field" />

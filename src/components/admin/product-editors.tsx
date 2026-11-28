@@ -166,7 +166,7 @@ export function ProductForm({ product: p }: { product: ProductFull }) {
   const { pending, run, Msg } = useSave();
   return (
     <form action={(fd) => run(() => updateProductAction(p.id, fd))} className="card space-y-6 p-6">
-      <div className="grid gap-4 md:grid-cols-[2fr_3fr_auto]">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_3fr_auto]">
         <label className="block">
           <span className="label">Name</span>
           <input className="field" name="name" defaultValue={p.name} required />
@@ -313,7 +313,7 @@ export function TemplateList({ productId, productSlug, spec, templates }: { prod
         </div>
         <Link href={`/design/${productSlug}?template=blank`} className="btn btn-sm btn-primary"><Plus size={14} /> New template in designer</Link>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {templates.map((t) => (
           <div key={t.id} className={`rounded-xl border border-line bg-surface-2 p-3 ${t.active ? "" : "opacity-50"}`}>
             <div className="grid h-28 place-items-center"><DocPreview doc={t.document} spec={spec} className="max-h-28 w-full" row={{ number: "42", name: "Sample Name", category: "ELITE", award: "AWARD", batch: "B-01", best_before: "01/28", distance: "50K" }} /></div>

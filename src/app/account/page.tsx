@@ -93,7 +93,7 @@ export default async function AccountDashboard({ searchParams }: { searchParams:
         {awaiting.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line px-4 py-5 text-sm text-muted">No proofs waiting for you. New proofs appear here and in your inbox.</p>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {awaiting.map((o) => {
               const p = latestProof(o)!;
               return (

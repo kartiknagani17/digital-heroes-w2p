@@ -102,7 +102,7 @@ export function Configurator({ product, templates, signedIn, userId }: { product
       <div className="space-y-6">
         <ConfigControls product={product} config={config} onChange={setConfig} />
         <PriceBox product={product} config={config} dark />
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Link href={designHref} aria-disabled={!valid} className={clsx("btn btn-primary py-3.5", !valid && "pointer-events-none opacity-50")}>
             <PenTool size={17} /> Design online <ArrowRight size={16} />
           </Link>

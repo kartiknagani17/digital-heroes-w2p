@@ -14,7 +14,7 @@ export default async function ProductsPage() {
       <p className="mb-10 max-w-2xl text-lg text-fg-2">Every product is configured, not picked from a list: choose any size within the limits, a shape and material, and the price updates instantly.</p>
       <ProductHub divisions={divisions} products={products} />
       <h2 className="display mb-4 mt-16 text-2xl">Every product</h2>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {products.map((p) => (
           <Link key={p.id} href={`/p/${p.slug}`} className="card lift flex items-start gap-3 p-4">
             <span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ background: p.division.accent ?? "#141412" }} />

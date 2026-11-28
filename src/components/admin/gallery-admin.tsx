@@ -49,7 +49,7 @@ export function GalleryAdmin({
           {msg && <span className="text-sm text-muted">{msg}</span>}
         </div>
       </form>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {items.map((i) => (
           <div key={i.id} className={`card overflow-hidden ${i.active ? "" : "opacity-50"}`}>
             {i.image_url ? (

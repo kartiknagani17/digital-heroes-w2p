@@ -107,7 +107,7 @@ export default async function AdminOverview() {
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <section className="card p-5">
           <h2 className="font-semibold">Revenue, last 30 days</h2>
           <p className="mb-4 text-xs text-muted">Paid orders, ex. VAT, by payment date</p>

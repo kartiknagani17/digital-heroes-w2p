@@ -740,7 +740,7 @@ export function Designer({ product, initial, signedIn, userId, isAdmin, revision
               </div>
               <button aria-label="Close" onClick={() => setShowProof(false)} className="rounded-full p-2 hover:bg-surface-2"><X size={18} /></button>
             </div>
-            <div className="grid gap-6 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <div className="dotgrid grid aspect-square place-items-center rounded-xl bg-surface-2 p-8">
                 <Mockup spec={spec} shape={doc.shape} aspect={doc.widthMm / doc.heightMm} materialSwatch={product.materials.find((m) => m.id === config.materialId)?.swatch}>
                   <DocPreview doc={doc} spec={spec} row={row} resolveImage={resolveImage} />

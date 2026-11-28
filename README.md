@@ -114,7 +114,7 @@ QUOTE ──pay──► ORDER ──► ARTWORK ──issue proof──► PROO
                            ▲                         │
                            └──── request changes ◄───┘          (cancel allowed before production)
 ```
-- **→ ORDER** requires captured payment (Stripe webhook/redirect, simulated, or admin “mark paid offline”).
+- **→ ORDER** requires captured payment (Stripe webhook/redirect, or the simulated gateway when no Stripe key is set).
 - **→ PROOF** requires a pending proof. Designer orders get proof v1 automatically on payment; uploaded files wait in ARTWORK for a studio prepress check.
 - **→ PRODUCTION** requires the latest proof to be **approved** — this is the approval gate that generates and unlocks the print files.
 

@@ -7,7 +7,7 @@ import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
 import { enforcePrintArea } from "@/lib/design/preflight";
 import type { DesignDoc } from "@/lib/design/types";
-import { approveProof, issueProof, markOrderPaid, transitionOrder, WorkflowError, type Actor } from "@/lib/orders/service";
+import { issueProof, transitionOrder, WorkflowError, type Actor } from "@/lib/orders/service";
 import type { OrderStatus } from "@/lib/orders/pipeline";
 import { generatePrintFiles } from "@/lib/print/engine";
 import { adminClient } from "@/lib/supabase/admin";
@@ -62,36 +62,12 @@ export async function issueProofAction(orderId: string, form: FormData): Promise
   }
 }
 
-/** Record approval received offline (phone / email) — logged against the admin. */
-export async function approveOnBehalfAction(proofId: string, orderId: string, note: string): Promise<Result> {
-  try {
-    const actor = await adminActor();
-    if (!note.trim()) throw new WorkflowError("Record how the customer approved (e.g. “approved by phone 14:05”).");
-    const r = await approveProof(proofId, actor, { note, ip: null, ua: "admin-console" });
-    refreshJob(orderId);
-    return r.fileError ? { ok: false, error: `Approved, but file generation failed: ${r.fileError}` } : { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
 export async function regenerateFilesAction(orderId: string): Promise<Result<{ count: number }>> {
   try {
     await adminActor();
     const r = await generatePrintFiles(orderId);
     refreshJob(orderId);
     return { ok: true, count: r.count };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-export async function markPaidOfflineAction(orderId: string, reference: string): Promise<Result> {
-  try {
-    const actor = await adminActor();
-    await markOrderPaid(orderId, "offline", `${reference || "manual"} · by ${actor.email}`);
-    refreshJob(orderId);
-    return { ok: true };
   } catch (e) {
     return fail(e);
   }

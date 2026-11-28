@@ -37,7 +37,7 @@ export default async function AdminProducts() {
               <DivisionToggle id={d.id} active={d.active} />
             </h2>
             {(d.products as unknown[]).length === 0 && <p className="text-sm text-muted">No products yet — create one with “New product”.</p>}
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {(d.products as { id: string; slug: string; name: string; active: boolean; size_mode: string; min_qty: number; supports_variable_data: boolean; product_materials: unknown[]; price_tiers: unknown[]; templates: unknown[] }[]).map((p) => (
                 <Link key={p.id} href={`/admin/products/${p.id}`} className="card lift flex items-center justify-between gap-3 p-4">
                   <div>

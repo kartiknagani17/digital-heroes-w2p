@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { JobActions } from "@/components/admin/job-actions";
+import { OrderArtwork } from "@/components/order-artwork";
 import { PipelineTrack } from "@/components/pipeline-track";
 import { ProofViewer, type ProofLite } from "@/components/proof-viewer";
 import { fmtDate, Notice, StatusBadge } from "@/components/ui";
@@ -45,7 +46,7 @@ export default async function AdminJob({ params }: { params: Promise<{ id: strin
       document: p.document,
       variable_data: p.variable_data,
       upload_url: p.upload_path ? await signedArtworkUrl(p.upload_path, db) : null,
-      upload_name: p.upload_path?.split("/").pop() ?? null,
+      upload_name: p.upload_path ? p.upload_path.split("/").pop()!.replace(/^[0-9a-f-]{36}-|^\d+-/, "") : null, // strip the storage id prefix
       upload_mime: p.upload_path ? (/\.(png|jpe?g)$/i.test(p.upload_path) ? "image/png" : /\.svg$/i.test(p.upload_path) ? "image/svg+xml" : "application/pdf") : null,
       note: p.note,
       created_at: p.created_at,
@@ -136,16 +137,22 @@ export default async function AdminJob({ params }: { params: Promise<{ id: strin
             {proofs.length ? (
               <ProofViewer proofs={proofs} spec={spec} swatch={item.product_snapshot.material_swatch} />
             ) : order.design?.upload_path ? (
-              <Notice>
-                Customer uploaded <b>{order.design.upload_name}</b>.{" "}
-                {designUpload && <a href={designUpload} target="_blank" rel="noreferrer" className="font-semibold underline">Open file</a>} — check it, then issue proof v1.
-              </Notice>
+              <>
+                <Notice>
+                  Customer uploaded <b>{order.design.upload_name}</b>.{" "}
+                  {designUpload && <a href={designUpload} target="_blank" rel="noreferrer" className="font-semibold underline">Open file</a>} — check it, then issue proof v1.
+                </Notice>
+                {/* prepress check needs to see the file, not just a link */}
+                <div className="card grid min-h-64 place-items-center p-6">
+                  <OrderArtwork doc={null} spec={spec} upload={{ url: designUpload, name: order.design.upload_name ?? "Artwork", mime: order.design.upload_mime }} />
+                </div>
+              </>
             ) : (
               <Notice>No proof yet{order.payment_status !== "paid" ? " — awaiting payment" : ""}.</Notice>
             )}
           </section>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section className="card p-5">
               <h2 className="mb-3 font-semibold">Approval log</h2>
               {order.proofEvents.length === 0 ? (
@@ -209,8 +216,6 @@ export default async function AdminJob({ params }: { params: Promise<{ id: strin
           <JobActions
             orderId={order.id}
             status={order.status}
-            paid={order.payment_status === "paid"}
-            pendingProofId={latest?.status === "pending" ? latest.id : null}
             pendingProofVersion={latest?.status === "pending" ? latest.version : null}
             canIssueProof={canIssueProof}
             hasApproved={hasApproved}

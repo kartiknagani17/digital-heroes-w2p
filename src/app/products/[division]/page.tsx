@@ -46,7 +46,7 @@ export default async function DivisionPage({ params }: { params: Promise<{ divis
           <p className="mt-2 max-w-2xl text-lg text-fg-2">{division.description}</p>
         </div>
       </div>
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         {cards.map(({ p, doc, svg, from }) => (
           <Link key={p.id} href={`/p/${p.slug}`} className="group card lift overflow-hidden">
             <div className="dotgrid grid aspect-[16/10] place-items-center bg-surface-2/50 p-10">

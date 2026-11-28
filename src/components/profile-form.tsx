@@ -8,7 +8,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   const a = profile.billing_address ?? {};
   return (
     <form action={action} className="card space-y-6 p-6 sm:p-8">
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <F label="Full name" name="full_name" defaultValue={profile.full_name ?? ""} required />
         <F label="Company" name="company" defaultValue={profile.company ?? ""} />
         <div>
@@ -17,7 +17,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         </div>
         <F label="Phone" name="phone" type="tel" defaultValue={profile.phone ?? ""} />
       </div>
-      <fieldset className="grid gap-4 sm:grid-cols-2">
+      <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <legend className="eyebrow mb-3">Billing & delivery address</legend>
         <F label="Address line 1" name="line1" defaultValue={a.line1 ?? ""} />
         <F label="Address line 2" name="line2" defaultValue={a.line2 ?? ""} />

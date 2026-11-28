@@ -36,7 +36,7 @@ export function SiteFooter() {
   return (
     <footer className="relative mt-32 overflow-hidden border-t border-line">
       <div className="relative mx-auto max-w-7xl px-4 pb-10 pt-16 sm:px-6">
-        <div className="grid gap-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div className="grid grid-cols-1 gap-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
           <div>
             <Logo />
             <p className="mt-5 max-w-sm text-sm leading-relaxed text-muted">

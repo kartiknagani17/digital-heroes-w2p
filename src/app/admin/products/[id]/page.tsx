@@ -26,7 +26,7 @@ export default async function AdminProduct({ params }: { params: Promise<{ id: s
         <Link href={`/p/${product.slug}`} className="btn btn-ghost" target="_blank">View in store</Link>
       </PageHeader>
       <ProductForm product={product} />
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <MaterialsEditor productId={id} materials={(materials ?? []).map((m) => ({ ...m, price_multiplier: Number(m.price_multiplier) }))} />
         <TiersEditor productId={id} tiers={product.tiers.map((t) => ({ min_qty: t.min_qty, discount_pct: t.discount_pct }))} />
       </div>

@@ -1,8 +1,8 @@
 "use client";
-import { ArrowRight, Ban, FileUp, Loader2, RefreshCw, Send, Wallet } from "lucide-react";
+import { ArrowRight, Ban, FileUp, Loader2, RefreshCw, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { advanceOrderAction, approveOnBehalfAction, issueProofAction, markPaidOfflineAction, regenerateFilesAction, saveAdminNoteAction } from "@/app/actions/admin";
+import { advanceOrderAction, issueProofAction, regenerateFilesAction, saveAdminNoteAction } from "@/app/actions/admin";
 import { nextStatus, STATUS_META, type OrderStatus } from "@/lib/orders/pipeline";
 
 type R = { ok: true } | { ok: false; error: string };
@@ -23,8 +23,6 @@ function useRun() {
 export function JobActions({
   orderId,
   status,
-  paid,
-  pendingProofId,
   pendingProofVersion,
   canIssueProof,
   hasApproved,
@@ -32,8 +30,6 @@ export function JobActions({
 }: {
   orderId: string;
   status: OrderStatus;
-  paid: boolean;
-  pendingProofId: string | null;
   pendingProofVersion: number | null;
   canIssueProof: boolean;
   hasApproved: boolean;
@@ -41,8 +37,6 @@ export function JobActions({
 }) {
   const { pending, msg, run } = useRun();
   const [note, setNote] = useState("");
-  const [ref, setRef] = useState("");
-  const [onBehalf, setOnBehalf] = useState("");
   const [memo, setMemo] = useState(adminNote ?? "");
   const fileRef = useRef<HTMLInputElement>(null);
   const next = nextStatus(status);
@@ -52,17 +46,6 @@ export function JobActions({
   return (
     <div className="space-y-4">
       {msg && <p className={`rounded-lg px-3 py-2 text-sm ${msg.tone === "ok" ? "bg-emerald-500/15 text-emerald-700" : "bg-red-500/15 text-red-700"}`}>{msg.text}</p>}
-
-      {!paid && status === "quote" && (
-        <div className="card space-y-2 p-4">
-          <div className="font-semibold">Record offline payment</div>
-          <p className="text-xs text-muted">For BACS / invoice customers. Moves the job to ORDER and starts proofing.</p>
-          <input className="field" placeholder="Payment reference" value={ref} onChange={(e) => setRef(e.target.value)} />
-          <button className="btn btn-dark w-full" disabled={pending} onClick={() => run(() => markPaidOfflineAction(orderId, ref), "Marked as paid.")}>
-            <Wallet size={15} /> Mark paid
-          </button>
-        </div>
-      )}
 
       {canIssueProof && (
         <div className="card space-y-2 p-4">
@@ -82,17 +65,6 @@ export function JobActions({
             }}
           >
             {pending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Issue proof
-          </button>
-        </div>
-      )}
-
-      {pendingProofId && (
-        <div className="card space-y-2 p-4">
-          <div className="font-semibold">Approval received offline?</div>
-          <p className="text-xs text-muted">Record it here — logged against your account with your note.</p>
-          <input className="field text-sm" placeholder="e.g. Approved by phone, 14:05, J. Smith" value={onBehalf} onChange={(e) => setOnBehalf(e.target.value)} />
-          <button className="btn btn-ghost w-full" disabled={pending} onClick={() => run(() => approveOnBehalfAction(pendingProofId, orderId, onBehalf), "Approved — files generated.")}>
-            Approve v{pendingProofVersion} on behalf
           </button>
         </div>
       )}
