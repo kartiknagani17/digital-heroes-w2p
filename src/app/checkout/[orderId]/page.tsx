@@ -34,7 +34,7 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
           <Notice tone="warn">Payment was cancelled — your quote is saved. You can pay whenever you&apos;re ready.</Notice>
         </div>
       )}
-      <div className="grid gap-8 lg:grid-cols-[1.2fr_1fr]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.2fr_1fr]">
         <div className="space-y-6">
           <div className="card dotgrid grid aspect-[4/3] place-items-center p-8 sm:p-12">
             <OrderArtwork

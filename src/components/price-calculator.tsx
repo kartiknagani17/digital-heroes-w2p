@@ -17,7 +17,7 @@ export function PriceCalculator({ products, initialSlug }: { products: ProductFu
   const setConfig = (c: ProductConfig) => setConfigs((m) => ({ ...m, [product.slug]: c }));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr_1fr]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.2fr_1fr]">
       <div>
         <div className="eyebrow mb-3">1 · Product</div>
         <div className="grid gap-1.5">

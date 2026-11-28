@@ -124,7 +124,7 @@ export default async function AdminOverview() {
         </section>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.4fr_1fr]">
         <section className="card overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4">
             <h2 className="font-semibold">Needs attention</h2>

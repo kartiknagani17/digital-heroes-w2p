@@ -23,7 +23,7 @@ export function Process() {
   }, [active, paused]);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_1.15fr] lg:gap-14" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_1.15fr] lg:gap-14" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
       <div className="flex flex-col gap-2">
         {STEPS.map((s, i) => (
           <button

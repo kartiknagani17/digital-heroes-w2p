@@ -75,7 +75,7 @@ export default async function AdminJob({ params }: { params: Promise<{ id: strin
 
       <div className="card p-5"><PipelineTrack status={order.status} events={order.events} /></div>
 
-      <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-6">
           {/* production files */}
           <section className="card overflow-hidden">

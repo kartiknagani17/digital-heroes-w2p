@@ -39,7 +39,7 @@ export default async function AccountDashboard({ searchParams }: { searchParams:
     <div className="space-y-10">
       {denied && <Notice tone="warn">That area is for the production team only.</Notice>}
       {/* account & profile status */}
-      <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="card relative overflow-hidden p-6 sm:p-8">
           <div className="eyebrow">Account</div>
           <h1 className="display mt-2 text-3xl sm:text-4xl">Hi {profile.full_name?.split(" ")[0] || "there"}.</h1>
@@ -135,7 +135,7 @@ export default async function AccountDashboard({ searchParams }: { searchParams:
         {quotes.length > 0 && <p className="mt-3 text-xs text-muted">{quotes.length} unpaid quote{quotes.length > 1 ? "s" : ""} saved — open one to pay.</p>}
       </section>
 
-      <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.4fr_1fr]">
         {/* saved designs */}
         <section>
           <div className="mb-4 flex items-end justify-between">

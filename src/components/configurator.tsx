@@ -44,10 +44,11 @@ export function Configurator({ product, templates, signedIn, userId }: { product
   })}`;
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
       {/* PREVIEW */}
-      <div className="lg:sticky lg:top-24 lg:self-start">
-        <div className="card dotgrid crop relative grid aspect-square place-items-center overflow-hidden p-8 sm:p-14">
+      <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
+        {/* minmax(0,1fr) column: the SVG preview must never widen the card past a phone screen */}
+        <div className="card dotgrid crop relative grid aspect-square grid-cols-1 place-items-center overflow-hidden p-8 sm:p-14">
           {previewDoc ? (
             <Mockup spec={product.print_spec} shape={config.shape} aspect={config.widthMm / config.heightMm} materialSwatch={material?.swatch}>
               <DocPreview doc={previewDoc} spec={product.print_spec} row={product.supports_variable_data ? SAMPLE : null} />

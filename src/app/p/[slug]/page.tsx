@@ -37,7 +37,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         <Link href={`/products/${product.division.slug}`} className="hover:text-fg">{product.division.name}</Link>/
         <span className="text-fg">{product.name}</span>
       </nav>
-      <div className="mb-10 grid gap-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
+      <div className="mb-10 grid grid-cols-1 gap-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
         <div>
           <div className="mb-3 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold text-white" style={{ background: product.division.accent ?? "#141412" }}>
             <DivisionIcon name={product.division.icon} className="h-3.5 w-3.5" /> {product.division.name}

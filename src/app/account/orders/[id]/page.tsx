@@ -68,7 +68,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
         <PipelineTrack status={order.status} events={order.events} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.5fr_1fr]">
         <div className="space-y-4">
           <h2 className="display text-2xl">Proofs</h2>
           {proofs.length ? (
