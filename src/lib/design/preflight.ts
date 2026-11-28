@@ -135,6 +135,9 @@ function inkPoints(el: DesignDoc["elements"][number], scene: Scene | null): [num
     if (pts.length) return pts;
     if (el.type === "text") return []; // empty text inks nothing
   }
+  // No outlines yet (designer still loading fonts): box corners would falsely
+  // flag round shapes, so wait for the scene. The server always has one.
+  if (!scene && el.type !== "image") return [];
   return elementCorners(el);
 }
 
