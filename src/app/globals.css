@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+/* =============================================================================
+   Digital Heroes — "Studio Ink" design system
+   Dark, premium canvas · glass surfaces · electric ink-spectrum accent
+   (violet → cyan → magenta), expressive display type, purposeful motion.
+   ========================================================================== */
+@theme {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-2: #f1f5f9;
+  --color-surface-3: #e2e8f0;
+  --color-line: #e2e8f0;
+  --color-line-2: #cbd5e1;
+  --color-fg: #0f172a;
+  --color-fg-2: #334155;
+  --color-muted: #64748b;
+
+  --color-accent: #2563eb;
+  --color-accent-2: #0e7490;
+  --color-accent-3: #2563eb;
+  --color-accent-4: #b45309;
+
+  /* print-process colours used by the designer guides */
+  --color-cyan: #22d3ee;
+  --color-magenta: #ff3fd1;
+  --color-yellow: #ffd60a;
+
+  --color-ok: #059669;
+  --color-warn: #b45309;
+  --color-bad: #dc2626;
+
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --radius-xl2: 1.25rem;
+  --ease-snap: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --animate-rise: rise 0.7s var(--ease-out-expo) both;
+  --animate-fade: fade 0.4s ease both;
+  --animate-marquee: marquee 38s linear infinite;
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-spin-slow: spin 14s linear infinite;
+  --animate-gradient: gradient-pan 8s ease infinite;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(18px); filter: blur(6px); }
+    to { opacity: 1; transform: none; filter: blur(0); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0) rotate(-2deg); }
+    50% { transform: translateY(-14px) rotate(1deg); }
+  }
+  @keyframes gradient-pan {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+
+::selection { background: var(--color-accent); color: white; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-line-2); border-radius: 99px; border: 2px solid var(--color-bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--color-muted); }
+
+@layer components {
+  .display {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    line-height: 0.98;
+    font-variation-settings: "opsz" 96;
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .text-gradient { color: var(--color-accent); }
+
+  /* ------------------------------------------------------------- buttons -- */
+  .btn {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 999px;
+    padding: 0.72rem 1.3rem;
+    font-weight: 600;
+    font-size: 0.93rem;
+    letter-spacing: -0.01em;
+    transition: background 0.15s, box-shadow 0.15s, color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+  .btn-primary { color: white; background: var(--color-accent); box-shadow: 0 1px 2px rgb(15 23 42 / 0.12); }
+  .btn-primary:hover { background: #1d4ed8; }
+  /* solid, high-contrast secondary action */
+  .btn-dark { background: var(--color-fg); color: var(--color-bg); }
+  .btn-dark:hover { background: #1e293b; }
+  .btn-ghost {
+    background: rgb(255 255 255 / 0.75);
+    color: var(--color-fg);
+    box-shadow: inset 0 0 0 1px var(--color-line-2), 0 1px 2px rgb(11 13 23 / 0.04);
+    backdrop-filter: blur(8px);
+  }
+  .btn-ghost:hover { background: white; box-shadow: inset 0 0 0 1px var(--color-muted); }
+  .btn-sm { padding: 0.45rem 0.9rem; font-size: 0.82rem; }
+
+  /* -------------------------------------------------------------- surfaces -- */
+  .card {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-xl2);
+    box-shadow: 0 1px 2px rgb(11 13 23 / 0.04), 0 8px 24px -16px rgb(11 13 23 / 0.12);
+  }
+  .glass {
+    background: rgb(255 255 255 / 0.72);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid rgb(11 13 23 / 0.08);
+    box-shadow: 0 10px 30px -18px rgb(11 13 23 / 0.25);
+  }
+
+  /* emphasised panel border */
+  .glow-border { border: 1px solid var(--color-line-2) !important; }
+
+  .spotlight { position: relative; }
+
+  .field {
+    width: 100%;
+    border-radius: 0.8rem;
+    border: 1px solid var(--color-line-2);
+    background: white;
+    color: var(--color-fg);
+    padding: 0.62rem 0.85rem;
+    font-size: 0.93rem;
+    transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+  }
+  .field::placeholder { color: var(--color-muted); }
+  .field:focus { outline: none; border-color: var(--color-accent); box-shadow: 0 0 0 4px rgb(37 99 235 / 0.15); background: white; }
+  select.field option { background: white; }
+  .label { display: block; font-size: 0.78rem; font-weight: 600; margin-bottom: 0.4rem; color: var(--color-fg-2); }
+
+  /* registration-mark corners */
+  .crop { position: relative; }
+  .crop::before,
+  .crop::after {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+    border-color: var(--color-line-2);
+    opacity: 1;
+  }
+  .crop::before { top: -8px; left: -8px; border-top: 1.5px solid; border-left: 1.5px solid; }
+  .crop::after { bottom: -8px; right: -8px; border-bottom: 1.5px solid; border-right: 1.5px solid; }
+
+  .dotgrid {
+    background-image: radial-gradient(rgb(11 13 23 / 0.09) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+  .gridlines {
+    background-image:
+      linear-gradient(rgb(11 13 23 / 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(11 13 23 / 0.05) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+  .cmyk-bar { height: 2px; background: var(--color-accent); }
+
+  .lift { transition: box-shadow 0.2s, border-color 0.2s; }
+  .lift:hover { border-color: var(--color-line-2); box-shadow: 0 8px 24px -12px rgb(15 23 42 / 0.18); }
+
+  .aurora { display: none; }
+}
+
+/* canvas artwork must keep true colours on the dark UI */
+.artwork-light { color-scheme: light; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* designer canvas fonts (match /public/fonts used by the print engine) */
+@font-face { font-family: "dh-inter"; src: url("/fonts/Inter-400.ttf"); font-display: swap; }
+@font-face { font-family: "dh-inter-bold"; src: url("/fonts/Inter-700.ttf"); font-display: swap; }
+@font-face { font-family: "dh-oswald"; src: url("/fonts/Oswald-600.ttf"); font-display: swap; }
+@font-face { font-family: "dh-anton"; src: url("/fonts/Anton.ttf"); font-display: swap; }
+@font-face { font-family: "dh-archivo-black"; src: url("/fonts/ArchivoBlack.ttf"); font-display: swap; }
+@font-face { font-family: "dh-bebas"; src: url("/fonts/BebasNeue.ttf"); font-display: swap; }
+@font-face { font-family: "dh-roboto-slab"; src: url("/fonts/RobotoSlab-600.ttf"); font-display: swap; }
+@font-face { font-family: "dh-playfair"; src: url("/fonts/PlayfairDisplay-700.ttf"); font-display: swap; }
+@font-face { font-family: "dh-pacifico"; src: url("/fonts/Pacifico.ttf"); font-display: swap; }
+@font-face { font-family: "dh-plex-mono"; src: url("/fonts/IBMPlexMono-500.ttf"); font-display: swap; }

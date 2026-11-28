@@ -1,0 +1,14 @@
+import { AdminNav } from "@/components/admin/admin-nav";
+import { requireAdmin } from "@/lib/auth";
+
+export const maxDuration = 60; // approvals / regeneration run the print engine
+
+export default async function AdminLayout({ children }: { children: React.ReactNode }) {
+  const { profile } = await requireAdmin();
+  return (
+    <div className="mx-auto grid max-w-[1400px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[210px_1fr] lg:py-8">
+      <AdminNav email={profile.email} />
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}

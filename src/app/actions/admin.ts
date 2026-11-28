@@ -1,0 +1,269 @@
+"use server";
+/**
+ * Admin-only server actions. Every action re-checks the caller's role on the
+ * server (never trust the UI) before touching data with the service-role client.
+ */
+import { revalidatePath } from "next/cache";
+import { getSession } from "@/lib/auth";
+import { enforcePrintArea } from "@/lib/design/preflight";
+import type { DesignDoc } from "@/lib/design/types";
+import { approveProof, issueProof, markOrderPaid, transitionOrder, WorkflowError, type Actor } from "@/lib/orders/service";
+import type { OrderStatus } from "@/lib/orders/pipeline";
+import { generatePrintFiles } from "@/lib/print/engine";
+import { adminClient } from "@/lib/supabase/admin";
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+async function adminActor(): Promise<Actor> {
+  const { user, profile } = await getSession();
+  if (!user || profile?.role !== "admin") throw new WorkflowError("Admins only.");
+  return { id: user.id, label: "admin", email: profile.email };
+}
+
+const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof Error ? e.message : "Something went wrong." });
+
+const refreshJob = (orderId: string) => {
+  revalidatePath(`/admin/jobs/${orderId}`);
+  revalidatePath("/admin/jobs");
+  revalidatePath("/admin");
+};
+
+export async function advanceOrderAction(orderId: string, to: OrderStatus, note?: string): Promise<Result> {
+  try {
+    const actor = await adminActor();
+    await transitionOrder(orderId, to, actor, note || undefined);
+    refreshJob(orderId);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Issue the next proof version — from the current design, or from a file the studio uploads. */
+export async function issueProofAction(orderId: string, form: FormData): Promise<Result> {
+  try {
+    const actor = await adminActor();
+    const note = String(form.get("note") ?? "").trim() || undefined;
+    const file = form.get("file");
+    let uploadPath: string | null = null;
+    if (file instanceof File && file.size > 0) {
+      if (file.size > 4 * 1024 * 1024) throw new WorkflowError("Proof files must be under 4 MB here — larger files can be attached via storage.");
+      const safe = file.name.replace(/[^\w.-]+/g, "_").slice(-80);
+      const path = `studio/${orderId}/${Date.now()}-${safe}`;
+      const { error } = await adminClient().storage.from("artwork").upload(path, file, { contentType: file.type || "application/octet-stream" });
+      if (error) throw new WorkflowError(error.message);
+      uploadPath = `artwork/${path}`;
+    }
+    await issueProof(orderId, actor, { note, uploadPath });
+    refreshJob(orderId);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Record approval received offline (phone / email) — logged against the admin. */
+export async function approveOnBehalfAction(proofId: string, orderId: string, note: string): Promise<Result> {
+  try {
+    const actor = await adminActor();
+    if (!note.trim()) throw new WorkflowError("Record how the customer approved (e.g. “approved by phone 14:05”).");
+    const r = await approveProof(proofId, actor, { note, ip: null, ua: "admin-console" });
+    refreshJob(orderId);
+    return r.fileError ? { ok: false, error: `Approved, but file generation failed: ${r.fileError}` } : { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function regenerateFilesAction(orderId: string): Promise<Result<{ count: number }>> {
+  try {
+    await adminActor();
+    const r = await generatePrintFiles(orderId);
+    refreshJob(orderId);
+    return { ok: true, count: r.count };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function markPaidOfflineAction(orderId: string, reference: string): Promise<Result> {
+  try {
+    const actor = await adminActor();
+    await markOrderPaid(orderId, "offline", `${reference || "manual"} · by ${actor.email}`);
+    refreshJob(orderId);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveAdminNoteAction(orderId: string, note: string): Promise<Result> {
+  try {
+    await adminActor();
+    await adminClient().from("orders").update({ admin_note: note.slice(0, 2000) }).eq("id", orderId);
+    refreshJob(orderId);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ------------------------------------------------------------------- users --
+export async function setRoleAction(userId: string, role: "customer" | "admin"): Promise<Result> {
+  try {
+    const actor = await adminActor();
+    if (userId === actor.id && role !== "admin") throw new WorkflowError("You can't remove your own admin role.");
+    await adminClient().from("profiles").update({ role }).eq("id", userId);
+    revalidatePath("/admin/users");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ---------------------------------------------------------------- products --
+const n = (v: FormDataEntryValue | null, d = 0) => {
+  const x = Number(v);
+  return Number.isFinite(x) ? x : d;
+};
+
+export async function updateProductAction(productId: string, form: FormData): Promise<Result> {
+  try {
+    await adminActor();
+    const db = adminClient();
+    const { data: current } = await db.from("products").select("pricing, print_spec").eq("id", productId).single();
+    if (!current) throw new WorkflowError("Product not found.");
+    const patch = {
+      name: String(form.get("name") ?? "").slice(0, 120),
+      summary: String(form.get("summary") ?? "").slice(0, 300),
+      active: form.get("active") === "on",
+      min_width_mm: n(form.get("min_width_mm")),
+      max_width_mm: n(form.get("max_width_mm")),
+      min_height_mm: n(form.get("min_height_mm")),
+      max_height_mm: n(form.get("max_height_mm")),
+      min_qty: Math.max(1, Math.floor(n(form.get("min_qty"), 1))),
+      max_qty: Math.max(1, Math.floor(n(form.get("max_qty"), 1000))),
+      turnaround_days: Math.max(1, Math.floor(n(form.get("turnaround_days"), 3))),
+      pricing: {
+        ...current.pricing,
+        setupFee: n(form.get("setupFee")),
+        baseUnit: n(form.get("baseUnit")),
+        ratePerCm2: n(form.get("ratePerCm2")),
+        minUnit: n(form.get("minUnit")),
+        shapeSurcharge: n(form.get("shapeSurcharge"), 1) || 1,
+      },
+      print_spec: { ...current.print_spec, bleedMm: n(form.get("bleedMm")), safeMm: n(form.get("safeMm")), dpi: Math.max(72, n(form.get("dpi"), 300)) },
+    };
+    if (patch.min_width_mm > patch.max_width_mm || patch.min_height_mm > patch.max_height_mm) throw new WorkflowError("Minimum size can't exceed maximum.");
+    if (patch.min_qty > patch.max_qty) throw new WorkflowError("Minimum quantity can't exceed maximum.");
+    const { error } = await db.from("products").update(patch).eq("id", productId);
+    if (error) throw new WorkflowError(error.message);
+    revalidatePath("/admin/products");
+    revalidatePath(`/admin/products/${productId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveTiersAction(productId: string, tiers: { min_qty: number; discount_pct: number }[]): Promise<Result> {
+  try {
+    await adminActor();
+    const clean = tiers
+      .filter((t) => t.min_qty > 0 && t.discount_pct >= 0 && t.discount_pct < 90)
+      .map((t) => ({ product_id: productId, min_qty: Math.floor(t.min_qty), discount_pct: Math.round(t.discount_pct * 100) / 100 }));
+    const uniq = [...new Map(clean.map((t) => [t.min_qty, t])).values()];
+    const db = adminClient();
+    await db.from("price_tiers").delete().eq("product_id", productId);
+    if (uniq.length) await db.from("price_tiers").insert(uniq);
+    revalidatePath(`/admin/products/${productId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveMaterialAction(productId: string, m: { id?: string; name: string; description: string; price_multiplier: number; swatch: string; active: boolean }): Promise<Result> {
+  try {
+    await adminActor();
+    if (!m.name.trim()) throw new WorkflowError("Material needs a name.");
+    const row = { product_id: productId, name: m.name.slice(0, 80), description: m.description.slice(0, 160), price_multiplier: Math.max(0.1, m.price_multiplier || 1), swatch: m.swatch, active: m.active };
+    const db = adminClient();
+    const { error } = m.id ? await db.from("product_materials").update(row).eq("id", m.id) : await db.from("product_materials").insert({ ...row, sort: 99 });
+    if (error) throw new WorkflowError(error.message);
+    revalidatePath(`/admin/products/${productId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveTemplateAction(productId: string, name: string, document: DesignDoc): Promise<Result> {
+  try {
+    await adminActor();
+    const db = adminClient();
+    const { data: product } = await db.from("products").select("print_spec").eq("id", productId).single();
+    if (!product) throw new WorkflowError("Product not found.");
+    const { error } = await db.from("templates").insert({ product_id: productId, name: name.slice(0, 80), document: enforcePrintArea(document, product.print_spec), sort: 50 });
+    if (error) throw new WorkflowError(error.message);
+    revalidatePath(`/admin/products/${productId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function toggleTemplateAction(id: string, active: boolean, productId: string): Promise<Result> {
+  try {
+    await adminActor();
+    await adminClient().from("templates").update({ active }).eq("id", id);
+    revalidatePath(`/admin/products/${productId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ----------------------------------------------------------------- gallery --
+export async function addGalleryItemAction(form: FormData): Promise<Result> {
+  try {
+    await adminActor();
+    const file = form.get("image");
+    const title = String(form.get("title") ?? "").trim();
+    const division_id = String(form.get("division_id") ?? "");
+    if (!title || !division_id) throw new WorkflowError("Title and division are required.");
+    if (!(file instanceof File) || file.size === 0) throw new WorkflowError("Choose a photo.");
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new WorkflowError("Use a PNG, JPG or WebP photo.");
+    if (file.size > 4 * 1024 * 1024) throw new WorkflowError("Photos must be under 4 MB.");
+    const db = adminClient();
+    const path = `work/${Date.now()}-${file.name.replace(/[^\w.-]+/g, "_")}`;
+    const { error } = await db.storage.from("gallery").upload(path, file, { contentType: file.type });
+    if (error) throw new WorkflowError(error.message);
+    const { data: pub } = db.storage.from("gallery").getPublicUrl(path);
+    await db.from("gallery_items").insert({
+      division_id,
+      title: title.slice(0, 100),
+      caption: String(form.get("caption") ?? "").slice(0, 240),
+      client: String(form.get("client") ?? "").slice(0, 80),
+      image_url: pub.publicUrl,
+      sort: 0,
+    });
+    revalidatePath("/gallery");
+    revalidatePath("/admin/gallery");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function toggleGalleryItemAction(id: string, active: boolean): Promise<Result> {
+  try {
+    await adminActor();
+    await adminClient().from("gallery_items").update({ active }).eq("id", id);
+    revalidatePath("/gallery");
+    revalidatePath("/admin/gallery");
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
