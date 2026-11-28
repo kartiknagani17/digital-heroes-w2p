@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { capturePayPalReturn } from "@/lib/payments";
+import { capturePayPalReturn, type CaptureResult } from "@/lib/payments";
 
 // capturing can trigger proof v1 generation (fonts + preflight) — allow time for it
 export const maxDuration = 60;
@@ -16,12 +16,14 @@ export async function GET(req: Request) {
   const paypalOrderId = url.searchParams.get("token") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(orderId)) return NextResponse.redirect(new URL("/account/orders", url));
 
-  let result: "paid" | "pending" | "failed" = "failed";
+  let out: CaptureResult = { result: "failed" };
   try {
-    result = await capturePayPalReturn(orderId, paypalOrderId);
+    out = await capturePayPalReturn(orderId, paypalOrderId);
   } catch (e) {
     console.error("paypal return", e);
   }
-  if (result === "failed") return NextResponse.redirect(new URL(`/checkout/${orderId}?payment=failed`, url));
+  // declined card: back to PayPal to choose another way to pay (nothing charged)
+  if (out.result === "retry") return NextResponse.redirect(out.url);
+  if (out.result === "failed") return NextResponse.redirect(new URL(`/checkout/${orderId}?payment=failed`, url));
   return NextResponse.redirect(new URL(`/checkout/success?order=${orderId}`, url));
 }

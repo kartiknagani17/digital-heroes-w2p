@@ -94,10 +94,16 @@ export async function createCheckout(order: CheckoutOrder): Promise<{ url: strin
       },
     },
   });
-  const approve = data.links?.find((l) => l.rel === "payer-action" || l.rel === "approve")?.href;
+  // A retry after a declined card returns the same (already approved) PayPal
+  // order, which has no approval link — send the buyer back to it on PayPal.
+  const approve = data.links?.find((l) => l.rel === "payer-action" || l.rel === "approve")?.href ?? (ok && data.id ? approvalUrl(data.id) : undefined);
   if (!ok || !approve) throw new WorkflowError(`Could not start PayPal checkout: ${data.details?.[0]?.description ?? data.message ?? "unknown error"}`);
   return { url: approve, mode: "paypal" };
 }
+
+/** PayPal's hosted page for an existing order (used to choose another way to pay). */
+const approvalUrl = (paypalOrderId: string) =>
+  `${serverEnv().paypalEnv === "live" ? "https://www.paypal.com" : "https://www.sandbox.paypal.com"}/checkoutnow?token=${encodeURIComponent(paypalOrderId)}`;
 
 interface Capture {
   id: string;
@@ -118,9 +124,23 @@ interface PayPalOrder {
  * order and marks our order paid only if PayPal confirms a COMPLETED capture
  * for this order at the exact amount. Safe to call twice (capture is idempotent).
  */
-export async function capturePayPalReturn(orderId: string, paypalOrderId: string): Promise<"paid" | "pending" | "failed"> {
+export type CaptureResult = { result: "paid" | "pending" | "failed" } | { result: "retry"; url: string };
+
+export async function capturePayPalReturn(orderId: string, paypalOrderId: string): Promise<CaptureResult> {
+  const out = await captureInner(orderId, paypalOrderId);
+  return typeof out === "string" ? { result: out } : out;
+}
+
+async function captureInner(orderId: string, paypalOrderId: string): Promise<"paid" | "pending" | "failed" | { result: "retry"; url: string }> {
   if (paymentsMode() !== "paypal" || !/^[A-Z0-9]{5,40}$/.test(paypalOrderId)) return "failed";
-  let res = await paypal<PayPalOrder>(`/v2/checkout/orders/${paypalOrderId}/capture`, { method: "POST", requestId: `dh-capture-${paypalOrderId}` });
+  // no idempotency key: after a declined card the buyer picks another funding
+  // source on PayPal and returns, and that capture must be attempted afresh
+  let res = await paypal<PayPalOrder>(`/v2/checkout/orders/${paypalOrderId}/capture`, { method: "POST" });
+  // card / funding source declined: PayPal's guidance is to send the buyer back
+  // to PayPal to choose another way to pay (nothing has been charged)
+  if (!res.ok && res.data.details?.some((d) => d.issue === "INSTRUMENT_DECLINED" || d.issue === "PAYER_ACTION_REQUIRED")) {
+    return { result: "retry", url: approvalUrl(paypalOrderId) };
+  }
   // already captured (e.g. page refreshed) → read the order instead
   if (!res.ok && res.data.details?.some((d) => d.issue === "ORDER_ALREADY_CAPTURED")) {
     res = await paypal<PayPalOrder>(`/v2/checkout/orders/${paypalOrderId}`, { method: "GET" });
