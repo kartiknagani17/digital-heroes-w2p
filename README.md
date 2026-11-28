@@ -2,7 +2,8 @@
 
 A transactional web-to-print platform for a print house with six divisions — **labels & stickers, race & event numbers, MTB boards, stamps, trophies and laser-cut work**. Customers configure, design, proof and order online; staff run every job from quote to production in one console.
 
-- **Live site:** _see submission_ (Vercel)
+- **Live site:** https://digital-heroes-w2p-rho.vercel.app
+- **Source:** https://github.com/kartiknagani17/digital-heroes-w2p
 - **Stack:** Next.js 16 (App Router, React 19, Server Actions) · Tailwind CSS 4 · Supabase (Postgres, Auth, Storage, RLS) · Stripe Checkout · pdf-lib · resvg · opentype.js
 
 ---
