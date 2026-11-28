@@ -1,21 +1,22 @@
 import "server-only";
 /**
- * Payment gateway. Stripe Checkout (PCI-compliant, hosted card entry) when
- * STRIPE_SECRET_KEY is configured; otherwise a clearly-labelled simulated
- * gateway so the full order flow can be demonstrated without a merchant account.
- * Per-order only — there is deliberately no subscription / recurring billing.
+ * Payment gateway: PayPal Checkout (Orders API v2). PayPal is PCI DSS Level 1
+ * compliant and hosts the payment page, so card / account details never touch
+ * this server. Per-order only — there is deliberately no subscription billing.
+ *
+ *   1. createCheckout()   server creates a PayPal order for the EXACT current
+ *                         total and sends the customer to PayPal to approve it
+ *   2. capturePayPalReturn() on return, the server captures the payment and
+ *                         verifies — with PayPal, not the browser — that the
+ *                         capture is COMPLETED, belongs to this order and is for
+ *                         the exact amount and currency, before marking it paid
+ *
+ * Nothing is charged until step 2, so an abandoned approval costs the customer
+ * nothing. Without PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET the checkout runs in
+ * a clearly-labelled simulated mode so the order flow can still be demonstrated.
  */
-import Stripe from "stripe";
 import { env, paymentsMode, serverEnv } from "./env";
-import { markOrderPaid } from "./orders/service";
-
-let stripe: Stripe | null = null;
-export function stripeClient() {
-  const key = serverEnv().stripeSecretKey;
-  if (!key) return null;
-  if (!stripe) stripe = new Stripe(key);
-  return stripe;
-}
+import { markOrderPaid, WorkflowError } from "./orders/service";
 
 interface CheckoutOrder {
   id: string;
@@ -25,42 +26,127 @@ interface CheckoutOrder {
   description: string;
 }
 
-export async function createCheckout(order: CheckoutOrder, email: string): Promise<{ url: string; mode: "stripe" | "simulated" }> {
-  if (paymentsMode() === "simulated") {
-    return { url: `/checkout/${order.id}?simulate=1`, mode: "simulated" };
-  }
-  const s = stripeClient()!;
-  const amount = Math.round(Number(order.total_inc_vat) * 100);
-  const session = await s.checkout.sessions.create({
-    mode: "payment",
-    customer_email: email,
-    client_reference_id: order.id,
-    metadata: { order_id: order.id, order_number: order.order_number },
-    payment_intent_data: { metadata: { order_id: order.id, order_number: order.order_number } },
-    line_items: [
-      {
-        quantity: 1,
-        price_data: {
-          currency: order.currency.toLowerCase(),
-          unit_amount: amount,
-          product_data: { name: `${order.order_number} · ${order.description}`, description: "Total including VAT" },
-        },
-      },
-    ],
-    success_url: `${env.siteUrl}/checkout/success?order=${order.id}&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${env.siteUrl}/checkout/${order.id}?cancelled=1`,
+const apiBase = () => (serverEnv().paypalEnv === "live" ? "https://api-m.paypal.com" : "https://api-m.sandbox.paypal.com");
+
+let token: { value: string; expires: number } | null = null;
+async function accessToken() {
+  if (token && token.expires > Date.now() + 60_000) return token.value;
+  const { paypalClientId, paypalClientSecret } = serverEnv();
+  const r = await fetch(`${apiBase()}/v1/oauth2/token`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${paypalClientId}:${paypalClientSecret}`).toString("base64")}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: "grant_type=client_credentials",
+    cache: "no-store",
   });
-  return { url: session.url!, mode: "stripe" };
+  const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
+  if (!r.ok || !j.access_token) throw new WorkflowError(`PayPal is unavailable right now (${j.error_description ?? r.status}). Please try again.`);
+  token = { value: j.access_token, expires: Date.now() + (j.expires_in ?? 300) * 1000 };
+  return token.value;
 }
 
-/** Verify a Checkout Session server-side (success redirect fallback for the webhook). */
-export async function confirmStripeSession(sessionId: string, orderId: string) {
-  const s = stripeClient();
-  if (!s) return false;
-  const session = await s.checkout.sessions.retrieve(sessionId);
-  if (session.payment_status === "paid" && session.metadata?.order_id === orderId) {
-    await markOrderPaid(orderId, "stripe", String(session.payment_intent ?? session.id), { amountMinor: session.amount_total, currency: session.currency });
-    return true;
+async function paypal<T>(path: string, init: { method: "GET" | "POST"; body?: unknown; requestId?: string }): Promise<{ ok: boolean; status: number; data: T }> {
+  const r = await fetch(`${apiBase()}${path}`, {
+    method: init.method,
+    headers: {
+      Authorization: `Bearer ${await accessToken()}`,
+      "Content-Type": "application/json",
+      Prefer: "return=representation",
+      ...(init.requestId ? { "PayPal-Request-Id": init.requestId } : {}),
+    },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+    cache: "no-store",
+  });
+  return { ok: r.ok, status: r.status, data: (await r.json().catch(() => ({}))) as T };
+}
+
+const money = (v: number | string) => Number(v).toFixed(2);
+
+export async function createCheckout(order: CheckoutOrder): Promise<{ url: string; mode: "paypal" | "simulated" }> {
+  if (paymentsMode() === "simulated") return { url: `/checkout/${order.id}?simulate=1`, mode: "simulated" };
+  const total = money(order.total_inc_vat);
+  const { ok, data } = await paypal<{ id?: string; links?: { rel: string; href: string }[]; message?: string; details?: { description?: string }[] }>("/v2/checkout/orders", {
+    method: "POST",
+    // same order + same total → PayPal returns the same order instead of creating a duplicate
+    requestId: `dh-${order.id}-${total}`,
+    body: {
+      intent: "CAPTURE",
+      purchase_units: [
+        {
+          reference_id: order.id,
+          custom_id: order.id,
+          description: `${order.order_number} · ${order.description}`.slice(0, 127),
+          amount: { currency_code: order.currency.toUpperCase(), value: total },
+        },
+      ],
+      payment_source: {
+        paypal: {
+          experience_context: {
+            brand_name: "Digital Heroes Print",
+            shipping_preference: "NO_SHIPPING",
+            user_action: "PAY_NOW",
+            return_url: `${env.siteUrl}/api/paypal/return?order=${order.id}`,
+            cancel_url: `${env.siteUrl}/checkout/${order.id}?cancelled=1`,
+          },
+        },
+      },
+    },
+  });
+  const approve = data.links?.find((l) => l.rel === "payer-action" || l.rel === "approve")?.href;
+  if (!ok || !approve) throw new WorkflowError(`Could not start PayPal checkout: ${data.details?.[0]?.description ?? data.message ?? "unknown error"}`);
+  return { url: approve, mode: "paypal" };
+}
+
+interface Capture {
+  id: string;
+  status: string;
+  amount: { currency_code: string; value: string };
+  custom_id?: string;
+}
+interface PayPalOrder {
+  id: string;
+  status: string;
+  purchase_units?: { custom_id?: string; reference_id?: string; payments?: { captures?: Capture[] } }[];
+  details?: { issue?: string; description?: string }[];
+  message?: string;
+}
+
+/**
+ * Called when PayPal sends the customer back. Captures the approved PayPal
+ * order and marks our order paid only if PayPal confirms a COMPLETED capture
+ * for this order at the exact amount. Safe to call twice (capture is idempotent).
+ */
+export async function capturePayPalReturn(orderId: string, paypalOrderId: string): Promise<"paid" | "pending" | "failed"> {
+  if (paymentsMode() !== "paypal" || !/^[A-Z0-9]{5,40}$/.test(paypalOrderId)) return "failed";
+  let res = await paypal<PayPalOrder>(`/v2/checkout/orders/${paypalOrderId}/capture`, { method: "POST", requestId: `dh-capture-${paypalOrderId}` });
+  // already captured (e.g. page refreshed) → read the order instead
+  if (!res.ok && res.data.details?.some((d) => d.issue === "ORDER_ALREADY_CAPTURED")) {
+    res = await paypal<PayPalOrder>(`/v2/checkout/orders/${paypalOrderId}`, { method: "GET" });
   }
-  return false;
+  if (!res.ok) {
+    console.error("paypal capture failed", res.status, res.data.details ?? res.data.message);
+    return "failed";
+  }
+  const unit = res.data.purchase_units?.[0];
+  if ((unit?.custom_id ?? unit?.reference_id) !== orderId) {
+    console.error("paypal order does not belong to this order", paypalOrderId, orderId);
+    return "failed";
+  }
+  const capture = unit?.payments?.captures?.find((c) => c.status === "COMPLETED") ?? unit?.payments?.captures?.[0];
+  if (!capture) return "failed";
+  if (capture.status === "PENDING") return "pending"; // e.g. eCheque / review — PayPal settles later
+  if (capture.status !== "COMPLETED") return "failed";
+  try {
+    await markOrderPaid(orderId, "paypal", capture.id, {
+      amountMinor: Math.round(Number(capture.amount.value) * 100),
+      currency: capture.amount.currency_code,
+    });
+    return "paid";
+  } catch (e) {
+    // amount mismatch: markOrderPaid has already logged it and alerted staff
+    if (e instanceof WorkflowError) return "failed";
+    throw e;
+  }
 }

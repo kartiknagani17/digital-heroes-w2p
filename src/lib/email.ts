@@ -37,21 +37,41 @@ function html(input: NotifyInput) {
     .map((p) => `<p style="margin:0 0 14px;line-height:1.55">${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br/>")}</p>`)
     .join("");
   const cta = input.cta
-    ? `<p style="margin:22px 0"><a href="${env.siteUrl}${input.cta.path}" style="background:#4f46ff;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600">${input.cta.label}</a></p>`
+    ? `<p style="margin:22px 0"><a href="${env.siteUrl}${input.cta.path}" style="background:#2563eb;color:#fff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600">${input.cta.label}</a></p>`
     : "";
   return `<div style="background:#f1f3f9;padding:32px 12px;font-family:Helvetica,Arial,sans-serif;color:#141412">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:16px;padding:28px;border:1px solid #e4e0d8">
-    <div style="font-weight:800;letter-spacing:.08em;font-size:12px;color:#4f46ff;margin-bottom:18px">DIGITAL HEROES · PRINT</div>
+    <div style="font-weight:800;letter-spacing:.08em;font-size:12px;color:#2563eb;margin-bottom:18px">DIGITAL HEROES · PRINT</div>
     <h1 style="font-size:20px;margin:0 0 16px">${input.subject}</h1>${paras}${cta}
     <p style="font-size:12px;color:#77736b;margin-top:26px">You're receiving this because you have an account at Digital Heroes Print.</p>
   </div></div>`;
 }
 
+/**
+ * Reserved / example domains (RFC 2606 / 6761, plus the seed accounts' `.demo`)
+ * can never receive mail. Sending to them only produces bounces, which damage
+ * the sending domain's reputation — so they are logged, not sent.
+ */
+const UNDELIVERABLE = /\.(demo|test|example|invalid|localhost|local)$|@example\.(com|org|net)$/i;
+
+/** POST with a short retry on rate limiting (Resend allows a few requests per second). */
+async function postWithRetry(url: string, init: RequestInit, attempts = 3): Promise<Response> {
+  for (let i = 1; ; i++) {
+    const r = await fetch(url, init);
+    if (r.status !== 429 || i >= attempts) return r;
+    const wait = Number(r.headers.get("retry-after")) * 1000 || 600 * i;
+    await new Promise((res) => setTimeout(res, Math.min(wait, 3000)));
+  }
+}
+
 async function sendViaProvider(input: NotifyInput): Promise<{ provider: string; ref?: string; status: "sent" | "logged" | "failed"; error?: string }> {
   const cfg = serverEnv();
   try {
+    if ((cfg.resendApiKey || cfg.brevoApiKey) && UNDELIVERABLE.test(input.to.trim())) {
+      return { provider: "log", status: "logged", error: "Test address — not deliverable, kept in the inbox log only" };
+    }
     if (cfg.resendApiKey) {
-      const r = await fetch("https://api.resend.com/emails", {
+      const r = await postWithRetry("https://api.resend.com/emails", {
         method: "POST",
         headers: { Authorization: `Bearer ${cfg.resendApiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({ from: cfg.emailFrom, to: [input.to], subject: input.subject, text: input.text, html: html(input) }),
@@ -61,7 +81,7 @@ async function sendViaProvider(input: NotifyInput): Promise<{ provider: string; 
     }
     if (cfg.brevoApiKey) {
       const m = cfg.emailFrom.match(/^(.*)<(.+)>$/);
-      const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+      const r = await postWithRetry("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: { "api-key": cfg.brevoApiKey, "Content-Type": "application/json" },
         body: JSON.stringify({

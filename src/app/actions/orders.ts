@@ -30,22 +30,20 @@ async function ownOrder(orderId: string) {
 
 export async function startCheckoutAction(orderId: string): Promise<Result<{ url: string }>> {
   try {
-    const { profile } = await customer();
+    await customer();
     const order = await ownOrder(orderId);
     if (order.payment_status === "paid") return { ok: true, url: `/account/orders/${orderId}` };
     if (order.status !== "quote") throw new WorkflowError("This order can no longer be paid.");
     const item = order.order_items[0];
     const { url } = await createCheckout(
-      { id: order.id, order_number: order.order_number, total_inc_vat: order.total_inc_vat, currency: order.currency, description: `${item.product_snapshot.name} × ${item.quantity}` },
-      profile.email,
-    );
+      { id: order.id, order_number: order.order_number, total_inc_vat: order.total_inc_vat, currency: order.currency, description: `${item.product_snapshot.name} × ${item.quantity}` });
     return { ok: true, url };
   } catch (e) {
     return fail(e);
   }
 }
 
-/** Simulated gateway — only available when no Stripe key is configured. */
+/** Simulated gateway — only available when no PayPal credentials are configured. */
 export async function simulatePaymentAction(orderId: string): Promise<Result> {
   try {
     await customer();

@@ -12,7 +12,7 @@ import { formatMoney, formatUnit } from "@/lib/pricing";
 
 export const metadata: Metadata = { title: "Checkout" };
 
-export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ orderId: string }>; searchParams: Promise<{ simulate?: string; cancelled?: string }> }) {
+export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ orderId: string }>; searchParams: Promise<{ simulate?: string; cancelled?: string; payment?: string }> }) {
   const [{ orderId }, sp] = await Promise.all([params, searchParams]);
   await requireUser(`/checkout/${orderId}`);
   const order = await getMyOrder(orderId);
@@ -32,6 +32,11 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
       {sp.cancelled && (
         <div className="mb-6">
           <Notice tone="warn">Payment was cancelled — your quote is saved. You can pay whenever you&apos;re ready.</Notice>
+        </div>
+      )}
+      {sp.payment === "failed" && (
+        <div className="mb-6">
+          <Notice tone="warn">PayPal didn&apos;t complete the payment, so nothing was charged. Please try again — your quote is saved.</Notice>
         </div>
       )}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.2fr_1fr]">

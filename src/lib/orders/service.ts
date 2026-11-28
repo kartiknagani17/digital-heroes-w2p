@@ -284,7 +284,7 @@ export async function transitionOrder(orderId: string, to: OrderStatus, actor: A
 }
 
 // ----------------------------------------------------------------- payment --
-/** Idempotent: called by the Stripe webhook, the success redirect, or simulated checkout. */
+/** Idempotent: called by the PayPal return capture or the simulated checkout. */
 export async function markOrderPaid(orderId: string, provider: string, ref: string, captured?: { amountMinor: number | null; currency: string | null }) {
   const db = adminClient();
   const { data: order } = await db.from("orders").select("*, order_items(*)").eq("id", orderId).single();
