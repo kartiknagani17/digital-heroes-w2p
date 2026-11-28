@@ -15,7 +15,7 @@ import { formatMoney, formatUnit } from "@/lib/pricing";
 import { adminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Job" };
-export const maxDuration = 60;
+export const maxDuration = 300; // regeneration runs the print engine (bulk CSV jobs)
 
 const KIND: Record<string, { label: string; icon: typeof FileText }> = {
   print_pdf: { label: "Print PDF (bleed + marks)", icon: FileText },

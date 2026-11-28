@@ -8,12 +8,13 @@ import "server-only";
  *
  *   single artwork   OrderID_PRODUCT_YYYYMMDD_PRINT.pdf   vector, CMYK, bleed + crop marks
  *                    OrderID_PRODUCT_YYYYMMDD_PRINT.png   raster at the product's DPI
- *   CSV merge        OrderID_PRODUCT_YYYYMMDD_ROW-0001.pdf (one per row, also PNG ≤ 24 rows)
+ *   CSV merge        OrderID_PRODUCT_YYYYMMDD_ROW-0001.pdf (one per row, also PNG ≤ 100 rows)
  *                    OrderID_PRODUCT_YYYYMMDD_MERGED.pdf  all rows, one page each
  *                    OrderID_PRODUCT_YYYYMMDD_BUNDLE.zip  every row file + manifest.csv
  *   cut products     OrderID_PRODUCT_YYYYMMDD_CUTLINE.svg dieline / holes for the cutter
  *   uploads          OrderID_PRODUCT_YYYYMMDD_SOURCE.ext  customer file, untouched, plus
- *                    PRINT.pdf (vector for PDF/AI; PNG/JPG/SVG placed) and PRINT.png (raster/SVG uploads)
+ *                    PRINT.pdf (vector for PDF/AI; PNG/JPG/SVG placed) and PRINT.png (every upload type;
+ *                    PDF/AI are rasterised from the print PDF with pdf.js, see raster.ts)
  *
  * Files live in the private `print-files` bucket under an order folder:
  *   print-files/DH-10042/DH-10042_RACE-BIBS_20261128_MERGED.pdf
@@ -27,11 +28,12 @@ import { blankDoc } from "../design/factory";
 import type { DesignDoc, PrintSpec, VariableData } from "../design/types";
 import { adminClient } from "../supabase/admin";
 import { embedAssets, loadAsset, loadDocAssets, parseStorageRef, type LoadedAsset } from "./assets";
-import { addScenePage, addUploadedPdfPage, newPdf } from "./pdf";
+import { addScenePage, addUploadedPdfPage, newPdf, SLUG } from "./pdf";
+import { rasterizePdfPage } from "./raster";
 
 export const PRINT_BUCKET = "print-files";
 const MAX_ROW_UPLOADS = 50; // above this, per-row files are delivered inside the ZIP only
-const MAX_ROW_PNGS = 24;
+const MAX_ROW_PNGS = 100; // per-row PNGs (~0.3 s each); every row always gets its PDF
 const MAX_PX = 7000;
 
 export function fileBase(orderNumber: string, productSlug: string, date: Date) {
@@ -49,16 +51,58 @@ interface Output {
   upload: boolean; // false = only inside the zip
 }
 
+// --- PNG resolution metadata ----------------------------------------------------
+// resvg writes no pHYs chunk, so RIPs / prepress apps would open a 300 dpi file
+// at the 72 dpi default (≈4× too big). Stamp the real print resolution in.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes: Uint8Array) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+/** Insert a pHYs chunk (pixels per metre) right after IHDR. Exported for tests. */
+export function withPngDpi(png: Uint8Array, dpi: number): Uint8Array {
+  const IHDR_END = 8 + 4 + 4 + 13 + 4; // signature + IHDR length/type/data/crc
+  if (png.length < IHDR_END) return png;
+  const ppm = Math.round(dpi / 0.0254);
+  const chunk = new Uint8Array(4 + 4 + 9 + 4);
+  const dv = new DataView(chunk.buffer);
+  dv.setUint32(0, 9);
+  chunk.set([0x70, 0x48, 0x59, 0x73], 4); // "pHYs"
+  dv.setUint32(8, ppm);
+  dv.setUint32(12, ppm);
+  chunk[16] = 1; // unit: metre
+  dv.setUint32(17, crc32(chunk.subarray(4, 17)));
+  const out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, IHDR_END), 0);
+  out.set(chunk, IHDR_END);
+  out.set(png.subarray(IHDR_END), IHDR_END + chunk.length);
+  return out;
+}
+
+/** The product's print DPI, capped so the long edge stays within MAX_PX. */
+function pngDpi(wMm: number, hMm: number, specDpi?: number) {
+  const dpi = specDpi || 300;
+  const longMm = Math.max(wMm, hMm);
+  return (longMm / 25.4) * dpi > MAX_PX ? Math.floor((MAX_PX * 25.4) / longMm) : dpi;
+}
+
 export function renderPng(scene: Scene, spec: PrintSpec, resolve: (s: string) => string | undefined, mirror = false) {
   const wMm = scene.widthMm + 2 * scene.bleedMm;
   const hMm = scene.heightMm + 2 * scene.bleedMm;
-  let dpi = spec.dpi || 300;
-  const longMm = Math.max(wMm, hMm);
-  if ((longMm / 25.4) * dpi > MAX_PX) dpi = Math.floor((MAX_PX * 25.4) / longMm);
+  const dpi = pngDpi(wMm, hMm, spec.dpi);
   const widthPx = Math.round((wMm / 25.4) * dpi);
   const svg = sceneToSvg(scene, { resolveImage: resolve, mirror, showBleed: true });
   const png = new Resvg(svg, { fitTo: { mode: "width", value: widthPx }, background: "rgba(255,255,255,0)" }).render().asPng();
-  return { png: new Uint8Array(png), dpi, widthPx, heightPx: Math.round((hMm / 25.4) * dpi) };
+  return { png: withPngDpi(new Uint8Array(png), dpi), dpi, widthPx, heightPx: Math.round((hMm / 25.4) * dpi) };
 }
 
 export function cutlineSvg(doc: DesignDoc, spec: PrintSpec, mirror = false) {
@@ -178,7 +222,7 @@ export async function buildOutputs(job: ItemJob, fontsOverride?: FontSource): Pr
       if (!nat || !nat.w || !nat.h) throw new Error("Uploaded image dimensions could not be read.");
       doc = uploadDoc(src, nat, job.size, job.spec); // → PRINT.pdf + PRINT.png + CUTLINE.svg below
     } else if (asset.mime === "application/pdf") {
-      // PDF / PDF-compatible .ai: placed as vector (no rasterising), with bleed, trim box and crop marks.
+      // PDF / PDF-compatible .ai: placed as vector in the PDF, with bleed, trim box and crop marks.
       const pdf = await newPdf(`${base}_PRINT`);
       const { includesBleed } = await addUploadedPdfPage(pdf, {
         source: asset.bytes,
@@ -188,13 +232,28 @@ export async function buildOutputs(job: ItemJob, fontsOverride?: FontSource): Pr
         mirror: Boolean(job.spec.mirror),
         info: info(),
       });
-      outputs.push({ kind: "print_pdf", fileName: `${base}_PRINT.pdf`, bytes: await pdf.save(), contentType: "application/pdf", upload: true, meta: { source: "upload", vector: true, includesBleed } });
+      const pdfBytes = await pdf.save();
+      outputs.push({ kind: "print_pdf", fileName: `${base}_PRINT.pdf`, bytes: pdfBytes, contentType: "application/pdf", upload: true, meta: { source: "upload", vector: true, includesBleed } });
+      // PRD §07: a high-resolution PNG alongside the PDF. Rasterise the print PDF
+      // itself (same placement, bleed and mirroring) at the product DPI, cropping
+      // off the crop-mark slug so the PNG covers exactly the bleed area.
+      const dpi = pngDpi(job.size.widthMm + 2 * job.spec.bleedMm, job.size.heightMm + 2 * job.spec.bleedMm, job.spec.dpi);
+      const png = await rasterizePdfPage(pdfBytes, { dpi, cropMm: SLUG });
+      outputs.push({
+        kind: "print_png",
+        fileName: `${base}_PRINT.png`,
+        bytes: withPngDpi(png.png, dpi),
+        contentType: "image/png",
+        upload: true,
+        meta: { dpi, widthPx: png.widthPx, heightPx: png.heightPx, source: "upload" },
+      });
       if (job.spec.cutLine || job.spec.holes?.length) {
         const cutDoc = blankDoc(job.size.widthMm, job.size.heightMm, job.size.shape, job.spec);
         outputs.push({ kind: "cutline_svg", fileName: `${base}_CUTLINE.svg`, bytes: new TextEncoder().encode(cutlineSvg(cutDoc, job.spec, Boolean(job.spec.mirror))), contentType: "image/svg+xml", upload: true });
       }
     }
-    // legacy PostScript .ai: SOURCE only — flagged for manual prepress on the job page
+    // Legacy PostScript .ai is refused at upload (createUploadQuoteAction), so every
+    // accepted upload reaches here as PDF, SVG, PNG or JPG. Older orders: SOURCE only.
   }
 
   if (doc) {
@@ -281,7 +340,9 @@ export async function generatePrintFiles(orderId: string): Promise<{ count: numb
   if (error || !order) throw new Error("Order not found");
   const { data: items } = await db.from("order_items").select("*").eq("order_id", orderId);
 
-  // clear previous run
+  // clear previous run — and drop the "ready" flag first, so a render that fails
+  // part-way never leaves the job showing "files unlocked" with no files behind it
+  await db.from("orders").update({ files_ready: false }).eq("id", orderId);
   const { data: existing } = await db.from("print_files").select("storage_path").eq("order_id", orderId);
   if (existing?.length) {
     await db.storage.from(PRINT_BUCKET).remove(existing.map((e: { storage_path: string }) => e.storage_path));

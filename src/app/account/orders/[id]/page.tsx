@@ -13,7 +13,7 @@ import { formatMoney, formatUnit } from "@/lib/pricing";
 import { adminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Order" };
-export const maxDuration = 60; // approval triggers server-side print-file generation
+export const maxDuration = 300; // approval triggers server-side print-file generation (bulk CSV jobs)
 
 const ACTION_LABEL: Record<string, string> = { issued: "Proof issued", approved: "Approved", changes_requested: "Changes requested", superseded: "Superseded" };
 
@@ -64,7 +64,7 @@ export default async function OrderDetail({ params, searchParams }: { params: Pr
         </div>
       </div>
 
-      {sp.revised && <Notice tone="ok">Revision submitted — a new proof version is ready below.</Notice>}
+      {sp.revised && latest?.status === "pending" && <Notice tone="ok">Revision submitted — a new proof version is ready below.</Notice>}
 
       <div className="card p-5 sm:p-6">
         <PipelineTrack status={order.status} events={order.events} />

@@ -42,7 +42,7 @@ import { imagePlacement, type Scene } from "../design/render";
 import type { DesignDoc, PrintSpec } from "../design/types";
 
 const K = 72 / 25.4; // mm -> pt
-const SLUG = 10; // mm
+export const SLUG = 10; // mm
 
 export function hexToCmyk(hex: string): [number, number, number, number] {
   const h = hex.replace("#", "");

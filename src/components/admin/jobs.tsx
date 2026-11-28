@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleDashed, Lock } from "lucide-react";
-import type { OrderStatus } from "@/lib/orders/pipeline";
+import { PIPELINE, type OrderStatus } from "@/lib/orders/pipeline";
 import { adminClient } from "@/lib/supabase/admin";
 
 export interface JobFilters {
@@ -28,6 +28,8 @@ export interface JobRow {
   proofs: { version: number; status: string }[];
 }
 
+const STATUS_FILTERS = [...PIPELINE, "cancelled"] as const;
+
 /** Shared loader for the job database and the archive. */
 export async function loadJobs(sp: JobFilters, archive = false): Promise<JobRow[]> {
   const db = adminClient();
@@ -39,11 +41,15 @@ export async function loadJobs(sp: JobFilters, archive = false): Promise<JobRow[
     )
     .order("created_at", { ascending: false })
     .limit(500);
+  // URL params are user-editable: ignore values the database would reject
+  // (an unknown enum value or a malformed date) instead of crashing the page.
+  const status = (STATUS_FILTERS as readonly string[]).includes(sp.status ?? "") ? sp.status : undefined;
+  const isDate = (d?: string) => Boolean(d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)));
   if (archive) query = query.eq("status", "completed");
-  else if (sp.status) query = query.eq("status", sp.status);
+  else if (status) query = query.eq("status", status);
   else query = query.neq("status", "completed");
-  if (sp.from) query = query.gte("created_at", `${sp.from}T00:00:00Z`);
-  if (sp.to) query = query.lte("created_at", `${sp.to}T23:59:59Z`);
+  if (isDate(sp.from)) query = query.gte("created_at", `${sp.from}T00:00:00Z`);
+  if (isDate(sp.to)) query = query.lte("created_at", `${sp.to}T23:59:59Z`);
   if (sp.ready === "1") query = query.eq("files_ready", true);
   if (sp.division) query = query.eq("order_items.product_snapshot->>division_slug", sp.division);
 

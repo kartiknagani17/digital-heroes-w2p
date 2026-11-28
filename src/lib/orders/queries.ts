@@ -66,12 +66,13 @@ export interface OrderView {
 const num = (v: unknown) => Number(v ?? 0);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function loadOrder(client: any, orderId: string, withCustomer: boolean): Promise<OrderView | null> {
-  const { data: o } = await client
+async function loadOrder(client: any, orderId: string, withCustomer: boolean, ownerId?: string): Promise<OrderView | null> {
+  let query = client
     .from("orders")
     .select("*, order_items(*), proofs(*), order_events(*), proof_events(*)")
-    .eq("id", orderId)
-    .maybeSingle();
+    .eq("id", orderId);
+  if (ownerId) query = query.eq("user_id", ownerId);
+  const { data: o } = await query.maybeSingle();
   if (!o) return null;
   const items = (o.order_items ?? []).map((i: Record<string, unknown>) => ({
     ...i,
@@ -115,8 +116,16 @@ async function loadOrder(client: any, orderId: string, withCustomer: boolean): P
 }
 
 /** Customer view — goes through RLS, so it returns null for other people's orders. */
+/**
+ * Customer view — only the signed-in user's own order. Filtered by user_id as
+ * well as RLS, because RLS lets admins read every order and the customer pages
+ * must never show one customer's job to anyone else (PRD §10).
+ */
 export async function getMyOrder(orderId: string) {
-  return loadOrder(await createClient(), orderId, false);
+  const client = await createClient();
+  const { data } = await client.auth.getUser();
+  if (!data.user) return null;
+  return loadOrder(client, orderId, false, data.user.id);
 }
 
 /** Admin view — caller must already be verified as admin. */

@@ -4,7 +4,7 @@ A transactional web-to-print platform for a print house with six divisions — *
 
 - **Live site:** https://digital-heroes-w2p-rho.vercel.app
 - **Source:** https://github.com/kartiknagani17/digital-heroes-w2p
-- **Stack:** Next.js 16 (App Router, React 19, Server Actions) · Tailwind CSS 4 · Supabase (Postgres, Auth, Storage, RLS) · PayPal Checkout · Resend email · pdf-lib · resvg · opentype.js
+- **Stack:** Next.js 16 (App Router, React 19, Server Actions) · Tailwind CSS 4 · Supabase (Postgres, Auth, Storage, RLS) · PayPal Checkout · Resend email · pdf-lib · resvg · pdf.js · opentype.js
 
 ---
 
@@ -35,13 +35,33 @@ Email: with `RESEND_API_KEY` and an `EMAIL_FROM` on a Resend-verified domain, ev
 | 04/07 | Per-placeholder fitting | Shrink-to-fit → tracking → condense, with min/max size per text box ([`src/lib/design/text.ts`](src/lib/design/text.ts)) |
 | 05 | Instant pricing, volume discounts, VAT, payment gateway | Pure pricing function shared by UI and server ([`src/lib/pricing.ts`](src/lib/pricing.ts)); server always re-prices; PayPal Checkout (Orders v2) with server-side capture that must match the exact order total ([`src/lib/payments.ts`](src/lib/payments.ts)) |
 | 05 | Xero-ready records | Xero sales-invoice CSV export + API-shaped mapping ([`src/lib/accounting/xero.ts`](src/lib/accounting/xero.ts)) |
-| 06 | Designer locked to print areas, live proof, uploads | SVG designer with move/resize/rotate constrained to the safe area, snapping, undo/redo, logos, CSV merge, preflight ([`src/components/designer`](src/components/designer)); upload path for PDF/SVG/AI/PNG/JPG (type checked from the file bytes on the server, inline proof preview incl. PDF/AI). Round/oval products check the actual outlined ink against the curved safe zone — crossing it blocks checkout |
-| 07 | Server-side print files + CSV merge, naming | [`src/lib/print/engine.ts`](src/lib/print/engine.ts) — vector CMYK PDF with bleed/crop marks/TrimBox, PNG at product DPI, one file per CSV row, merged PDF, ZIP + manifest, cut-contour SVG; uploaded artwork also gets a print PDF (vector for PDF/AI) and PNG (raster/SVG uploads); `OrderID_PRODUCT_YYYYMMDD_OUTPUT` in per-order folders |
+| 06 | Designer locked to print areas, live proof, uploads | SVG designer with move/resize/rotate constrained to the safe area, snapping, undo/redo, logos, CSV merge, preflight ([`src/components/designer`](src/components/designer)); upload path for PDF/SVG/AI/PNG/JPG (type checked from the file bytes on the server; PDFs/AI are opened server-side at upload so damaged, password-protected or non-PDF-compatible files are refused with instructions; inline proof preview incl. PDF/AI). Round/oval products check the actual outlined ink against the curved safe zone — crossing it blocks checkout |
+| 07 | Server-side print files + CSV merge, naming | [`src/lib/print/engine.ts`](src/lib/print/engine.ts) — vector CMYK PDF with bleed/crop marks/TrimBox, PNG at product DPI, one file per CSV row, merged PDF, ZIP + manifest, cut-contour SVG; every PNG carries its print DPI; uploaded artwork also gets a print PDF (vector for PDF/AI) **and** a PNG at product DPI for every upload type (PDF/AI rasterised from the print PDF with pdf.js, [`src/lib/print/raster.ts`](src/lib/print/raster.ts)); `OrderID_PRODUCT_YYYYMMDD_OUTPUT` in per-order folders |
 | 08 | Versioned proofs, approval log, change requests, approval gate | `proofs` (v1, v2…) + append-only `proof_events` (who, when, IP, UA); files are generated **only** on approval |
 | 09/10 | Accounts, history, saved designs, one-click reorder, invoices | `/account` dashboard with all six required modules + inbox; reorder clones the approved proof and skips re-proofing |
 | 11 | Production dashboard | `/admin/jobs` searchable job DB (status/customer/date/product type), list + kanban board, ready-for-production indicator, file downloads, gated pipeline advance, reports, archive, users, products & templates (create divisions and products in the console), gallery, email log |
 | 12 | Boutique-industrial UI | Cool slate neutrals with one confident blue accent (`#2563eb`) driving every call to action, expanded geometric display type, crop-mark / CMYK motifs, product hub of equal tiles, live calculator, gallery by product family, mobile-first |
 | 13 | Email notifications | Order paid, proof ready, changes requested, approved, status updates, completion — via Resend or Brevo, always logged to `notifications`; the customer’s email opt-out in Profile is honoured (messages still land in their account inbox) |
+| 13 | Technical non-negotiables | Mobile-first responsive (no horizontal scroll at 375 px, designer stacks on phones); Supabase Auth sessions (JWT cookies) refreshed in [`src/proxy.ts`](src/proxy.ts); HTTPS enforced by Vercel + HSTS header ([`next.config.ts`](next.config.ts)); print files, CSV merge and PDF→PNG rasterising all run server-side |
+| 14 | Scalability | Divisions, products and templates are data; organisations table for corporate accounts; framework-free `src/lib` for a future mobile app; Xero API body already built — see [Scalability](#scalability) |
+| 15 | Deliverables | Live URL and test/admin credentials above; documented schema in [Data model](#data-model) + commented migrations; env vars only in Vercel / `.env.local` (git-ignored, see [`.env.example`](.env.example)) |
+
+### Who can see and do what (PRD §03)
+
+| | Public visitor | Registered customer | Administrator |
+|---|---|---|---|
+| Browse products, gallery, instant price calculator | ✅ | ✅ | ✅ |
+| Sign up / start a first order | ✅ can configure and try the designer; asked to sign in / sign up to save, upload or check out | — | — |
+| Save designs, upload artwork, pay | — | ✅ own orders | ✅ (as a customer, for their own orders) |
+| Approve proofs / request changes | — | ✅ own proofs only | ❌ customer's decision (server rejects it) |
+| Order history, saved designs, reorder, invoices | — | ✅ own only | ✅ own only in `/account`; all jobs in `/admin` |
+| Profile & settings | — | ✅ own profile (cannot change own role) | ✅ |
+| Production files (PDF/PNG/CSV-merge output) | ❌ | ❌ never | ✅ download via short-lived signed links |
+| Job pipeline: issue proofs, advance stages, cancel, notes | — | — | ✅ |
+| Users (change roles), products & templates, gallery | — | — | ✅ |
+| Reports, archive, email log, Xero export | — | — | ✅ |
+
+Enforced three times: route guard in the proxy, a role/ownership check in every server action and route handler, and Row Level Security in Postgres. The customer pages (`/account/*`) filter by the signed-in user even for admins, so the customer view and the admin view stay strictly separate (PRD §10).
 
 ---
 
@@ -72,6 +92,7 @@ scripts/                  migrate, seed, engine render tests
 DesignDoc (JSON, mm) ──► buildScene() ──► scene ops (outlined paths + images)
                                            ├─► sceneToSvg()  → designer canvas, proof previews, gallery
                                            ├─► resvg         → PNG at product DPI (server)
+                                           │   (uploaded PDF/AI: print PDF → pdf.js → PNG, same placement)
                                            └─► pdf.ts        → vector CMYK PDF with bleed & marks (server)
 ```
 
@@ -83,6 +104,9 @@ Text is converted to outlines with opentype.js from the same TTFs in the browser
 - Customers cannot change their own role (column-level `GRANT UPDATE` on `profiles`).
 - Storage: `artwork` bucket is private with per-user folders; `print-files` is private and served only through short-lived signed URLs from an admin-only route.
 - Server-side image fetches are limited to the project's own Supabase host (no SSRF through design JSON).
+- `/account/*` queries are scoped to the signed-in user in code as well as by RLS, so an admin opening the customer dashboard sees only their own orders — never another customer's.
+- Uploaded artwork is identified from its bytes (never the file name or browser MIME type), and PDFs are opened server-side before an order is created.
+- HTTPS everywhere (Vercel redirect + `Strict-Transport-Security`), `X-Content-Type-Options: nosniff`, strict referrer policy.
 
 ---
 
@@ -142,8 +166,9 @@ VAT             = 20 % ; prices shown VAT-inclusive with the ex-VAT breakdown
 | Reorders | Clone the approved proof into a new quote at **current** prices; after payment the original approved snapshot (not the editable design row) is re-proofed, auto-approved (logged as such) and goes straight to production. |
 | Changes after payment | A paid job’s artwork can be revised freely, but size, shape and CSV row count are locked to what was paid; a bigger job needs a new order. The payment gateway must capture exactly the current order total — a stale checkout session is refused and escalated to staff. |
 | Orientation | A configured option (portrait / landscape swaps width and height), not a separate SKU; price is area-based so it doesn’t change. Presets are valid either way round. |
-| Uploaded artwork outputs | PDF and PDF-compatible .ai are placed as **vector** on a production page with bleed/trim boxes and crop marks (no PNG — rasterising a customer PDF would degrade it). PNG/JPG/SVG uploads go through the same renderer as designer artwork → PDF + PNG + cut line. Legacy PostScript .ai is passed through as SOURCE for manual prepress. |
-| Variable data quantity | Quantity = CSV rows × copies per row (min order still applies). Max 2,000 rows/order; above 50 rows, per-row files are delivered in the ZIP rather than as individual downloads. |
+| Uploaded artwork outputs | PRD §07 asks for PDF **and** PNG per order, for every job. PDF and PDF-compatible .ai are placed as **vector** on a production page with bleed/trim boxes and crop marks (the PDF is never rasterised); the PNG is rendered from that same print PDF at the product DPI with pdf.js and cropped to the bleed box, so it matches the PDF exactly (mirroring included). PNG/JPG/SVG uploads go through the same renderer as designer artwork → PDF + PNG + cut line. The customer's file is always kept untouched as SOURCE. |
+| Which .ai files | Modern Illustrator files (CS and later, saved with “Create PDF Compatible File”, Illustrator's default) are PDFs inside and are fully automated. Legacy PostScript-only .ai, and .ai saved *without* PDF content, can't be rendered server-side, so they are refused at upload with instructions to re-save — every accepted upload gets automated print files. |
+| Variable data quantity | Quantity = CSV rows × copies per row (min order still applies). Max 2,000 rows/order. Every row gets its own PDF; per-row PNGs are produced for up to 100 rows (≈0.3 s each — the merged PDF and per-row PDFs are the production files for bigger runs). Above 50 rows, per-row files are delivered in the ZIP rather than as individual downloads. Functions that run the engine have a 300 s limit (Vercel Fluid compute), enough for the full 2,000 rows. |
 | "Unprintable artwork cannot be created" | Elements are clamped to the safe area live in the designer *and* re-clamped on the server; text that cannot fit even at min size is a blocking preflight error. On circles/ovals the outlined glyphs are checked against the curved safe zone (blocking). Background elements may opt into the bleed. |
 | Mono products (stamps, engraving) | Palette restricted to the product's inks; stamps are designed right-reading and mirrored automatically in production files. |
 | Email verification | Sign-up creates confirmed accounts server-side (avoids Supabase's shared-SMTP rate limit blocking reviewers). Transactional emails go through our own provider + log. |
@@ -165,7 +190,7 @@ VAT             = 20 % ; prices shown VAT-inclusive with the ex-VAT breakdown
 
 ## Running locally
 
-Requires Node 20+.
+Requires Node 22.13+ (pdf.js, used to rasterise uploaded PDF/AI artwork).
 
 ```bash
 npm install
@@ -191,8 +216,8 @@ Other scripts: `npm run typecheck`, `npm run lint`, `npm run engine:test` (rende
 | Volume discounts | step quantity across a tier; price box shows the discount and the "add N more" nudge |
 | Designer print-area constraints | drag/resize/rotate an element past the dashed safe line — it stops; preflight blocks overflowing text |
 | Proof versioning & approval gate | order → request changes → edit & resubmit (v2) → approve; files appear in admin only after approval |
-| Print-file & CSV merge | race bibs / trophy plates with a CSV → admin job page: merged PDF, ZIP, per-row files, manifest |
+| Print-file & CSV merge | race bibs / trophy plates with a CSV → admin job page: merged PDF, ZIP, per-row files, manifest. Upload a PDF on any product → after approval the job has PRINT.pdf + PRINT.png + SOURCE |
 | Reorder | completed order → Reorder → checkout → goes straight to production |
 | Admin pipeline & downloads | `/admin/jobs` filters, board view, advance stages, download files, Xero export on `/admin` |
 | Responsive | all pages are mobile-first (designer stacks panels below the canvas on phones) |
-| Errors & edge cases | invalid sizes/qty, CSV missing columns, row overflow, unpaid/foreign order access (404), role escalation (blocked by RLS/grants) |
+| Errors & edge cases | invalid sizes/qty, CSV missing columns, row overflow, fake/damaged/password-protected PDF uploads, unpaid/foreign order access (404), role escalation (blocked by RLS/grants) |

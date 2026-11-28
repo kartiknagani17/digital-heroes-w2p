@@ -20,13 +20,19 @@ interface Item {
  */
 export async function GalleryGrid({ division, limit }: { division?: string; limit?: number }) {
   const supabase = await createClient();
+  // Filter by product family in the database (inner join), *before* the limit —
+  // filtering afterwards would drop a family's pieces once the gallery grows.
+  let galleryQuery = supabase
+    .from("gallery_items")
+    .select(`id, title, caption, client, image_url, document, product_slug, divisions${division ? "!inner" : ""}(slug, name, accent)`)
+    .eq("active", true);
+  if (division) galleryQuery = galleryQuery.eq("divisions.slug", division);
   const [{ data }, { data: products }] = await Promise.all([
-    supabase.from("gallery_items").select("id, title, caption, client, image_url, document, product_slug, divisions(slug, name, accent)").eq("active", true).order("sort").limit(limit ?? 60),
+    galleryQuery.order("sort").limit(limit ?? 60),
     supabase.from("products").select("slug, print_spec, product_materials(swatch, sort)"),
   ]);
   const specs = new Map((products ?? []).map((p) => [p.slug, { spec: p.print_spec as PrintSpec, swatch: (p.product_materials as { swatch: string; sort: number }[])?.sort((a, b) => a.sort - b.sort)[0]?.swatch }]));
-  let items = (data ?? []) as unknown as Item[];
-  if (division) items = items.filter((i) => i.divisions?.slug === division);
+  const items = (data ?? []) as unknown as Item[];
 
   const rendered = await Promise.all(
     items.map(async (i) => {

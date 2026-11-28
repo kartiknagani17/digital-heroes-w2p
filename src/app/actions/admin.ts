@@ -20,7 +20,11 @@ async function adminActor(): Promise<Actor> {
   return { id: user.id, label: "admin", email: profile.email };
 }
 
-const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof Error ? e.message : "Something went wrong." });
+const fail = (e: unknown): { ok: false; error: string } => {
+  // expected business-rule errors go to the user; anything else is also logged for ops
+  if (!(e instanceof WorkflowError)) console.error("[admin action]", e);
+  return { ok: false, error: e instanceof Error ? e.message : "Something went wrong." };
+};
 
 const refreshJob = (orderId: string) => {
   revalidatePath(`/admin/jobs/${orderId}`);

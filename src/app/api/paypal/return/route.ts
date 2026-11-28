@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { capturePayPalReturn, type CaptureResult } from "@/lib/payments";
 
 // capturing can trigger proof v1 generation (fonts + preflight) — allow time for it
-export const maxDuration = 60;
+export const maxDuration = 300; // a paid reorder is auto-approved and renders its print files here
 
 /**
  * PayPal sends the customer here after they approve the payment

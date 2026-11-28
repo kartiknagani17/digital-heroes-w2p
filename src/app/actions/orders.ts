@@ -9,10 +9,11 @@ import { createCheckout } from "@/lib/payments";
 import { createClient } from "@/lib/supabase/server";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
-const fail = (e: unknown): { ok: false; error: string } => ({
-  ok: false,
-  error: e instanceof WorkflowError ? e.message : e instanceof Error ? e.message : "Something went wrong.",
-});
+const fail = (e: unknown): { ok: false; error: string } => {
+  // expected business-rule errors go to the user; anything else is also logged for ops
+  if (!(e instanceof WorkflowError)) console.error("[action]", e);
+  return { ok: false, error: e instanceof Error ? e.message : "Something went wrong." };
+};
 
 async function customer() {
   const { user, profile } = await getSession();
@@ -20,10 +21,18 @@ async function customer() {
   return { user, profile };
 }
 
-/** Load an order through RLS — proves the caller owns it. */
+/** Load the caller's own order (user_id filter + RLS — admins included, so the
+ *  customer-side actions only ever act on the signed-in user's jobs). */
 async function ownOrder(orderId: string) {
   const supabase = await createClient();
-  const { data } = await supabase.from("orders").select("*, order_items(product_snapshot, quantity)").eq("id", orderId).maybeSingle();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new WorkflowError("Please sign in again.");
+  const { data } = await supabase
+    .from("orders")
+    .select("*, order_items(product_snapshot, quantity)")
+    .eq("id", orderId)
+    .eq("user_id", auth.user.id)
+    .maybeSingle();
   if (!data) throw new WorkflowError("Order not found.");
   return data;
 }

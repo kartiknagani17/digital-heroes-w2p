@@ -8,7 +8,13 @@ import { createClient } from "@/lib/supabase/server";
 export interface FormState {
   error?: string;
   ok?: string;
+  /** Non-secret field values echoed back on error so the form can re-fill them
+   *  (React resets uncontrolled forms after an action, wiping what was typed). */
+  values?: Record<string, string>;
 }
+
+const echo = (form: FormData, keys: string[]) =>
+  Object.fromEntries(keys.map((k) => [k, String(form.get(k) ?? "")]));
 
 const safeNext = (n: FormDataEntryValue | null) => {
   const s = typeof n === "string" ? n : "";
@@ -29,8 +35,9 @@ const SignUp = z.object({
  * own notification pipeline.
  */
 export async function signUpAction(_: FormState, form: FormData): Promise<FormState> {
+  const values = echo(form, ["full_name", "company", "email"]);
   const parsed = SignUp.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (!parsed.success) return { error: parsed.error.issues[0].message, values };
   const { email, password, full_name, company } = parsed.data;
 
   const { data, error } = await adminClient().auth.admin.createUser({
@@ -40,12 +47,12 @@ export async function signUpAction(_: FormState, form: FormData): Promise<FormSt
     user_metadata: { full_name, company: company ?? "" },
   });
   if (error) {
-    return { error: /already|registered|exists/i.test(error.message) ? "An account with this email already exists — sign in instead." : error.message };
+    return { error: /already|registered|exists/i.test(error.message) ? "An account with this email already exists — sign in instead." : error.message, values };
   }
 
   const supabase = await createClient();
   const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
-  if (signInErr) return { error: signInErr.message };
+  if (signInErr) return { error: signInErr.message, values };
 
   await notify({
     to: email,
@@ -61,10 +68,11 @@ export async function signUpAction(_: FormState, form: FormData): Promise<FormSt
 export async function signInAction(_: FormState, form: FormData): Promise<FormState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
-  if (!email || !password) return { error: "Enter your email and password." };
+  const values = { email };
+  if (!email || !password) return { error: "Enter your email and password.", values };
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return { error: "Email or password is incorrect." };
+  if (error) return { error: "Email or password is incorrect.", values };
   const next = safeNext(form.get("next"));
   if (next === "/account") {
     const { data } = await supabase.auth.getUser();

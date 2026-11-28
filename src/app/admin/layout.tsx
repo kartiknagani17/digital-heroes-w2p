@@ -1,7 +1,7 @@
 import { AdminNav } from "@/components/admin/admin-nav";
 import { requireAdmin } from "@/lib/auth";
 
-export const maxDuration = 60; // approvals / regeneration run the print engine
+export const maxDuration = 300; // approvals / regeneration run the print engine (bulk CSV jobs)
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const { profile } = await requireAdmin();

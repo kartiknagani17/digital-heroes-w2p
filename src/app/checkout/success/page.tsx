@@ -8,6 +8,7 @@ import { syncPayPalPayment } from "@/lib/payments";
 import { formatMoney } from "@/lib/pricing";
 
 export const metadata: Metadata = { title: "Order confirmed" };
+export const maxDuration = 300; // may settle a PayPal reorder, which renders print files
 
 export default async function SuccessPage({ searchParams }: { searchParams: Promise<{ order?: string }> }) {
   const { order: orderId } = await searchParams;

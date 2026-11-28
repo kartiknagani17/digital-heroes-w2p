@@ -8,8 +8,10 @@ export async function GET(req: Request) {
   const { profile } = await getSession();
   if (profile?.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const url = new URL(req.url);
-  const from = url.searchParams.get("from") ?? "2000-01-01";
-  const to = url.searchParams.get("to") ?? "2100-01-01";
+  // Only accept real YYYY-MM-DD dates: they go into the query and the filename header.
+  const day = (v: string | null, fallback: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : fallback);
+  const from = day(url.searchParams.get("from"), "2000-01-01");
+  const to = day(url.searchParams.get("to"), "2100-01-01");
   const db = adminClient();
   const { data: orders } = await db
     .from("orders")

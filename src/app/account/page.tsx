@@ -11,17 +11,18 @@ import { createClient } from "@/lib/supabase/server";
 export const metadata: Metadata = { title: "Dashboard" };
 
 export default async function AccountDashboard({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
-  const { profile } = await requireUser();
+  const { user, profile } = await requireUser();
   const { denied } = await searchParams;
   const supabase = await createClient();
   const [{ data: orders }, { data: designs }, { data: notes }] = await Promise.all([
     supabase
       .from("orders")
       .select("id, order_number, status, payment_status, total_inc_vat, created_at, order_items(quantity, product_snapshot, config), proofs(id, version, status)")
+      .eq("user_id", user.id) // RLS lets admins read every row; this page is strictly "mine"
       .order("created_at", { ascending: false })
       .limit(50),
-    supabase.from("designs").select("id, name, config, source, approved_at, updated_at, products(name, slug)").eq("is_saved", true).order("updated_at", { ascending: false }).limit(6),
-    supabase.from("notifications").select("id, subject, created_at, read_at, order_id, type").order("created_at", { ascending: false }).limit(6),
+    supabase.from("designs").select("id, name, config, source, approved_at, updated_at, products(name, slug)").eq("user_id", user.id).eq("is_saved", true).order("updated_at", { ascending: false }).limit(6),
+    supabase.from("notifications").select("id, subject, created_at, read_at, order_id, type").eq("user_id", user.id).order("created_at", { ascending: false }).limit(6),
   ]);
   const list = (orders ?? []) as OrderRow[];
   const latestProof = (o: OrderRow) => [...o.proofs].sort((a, b) => b.version - a.version)[0];

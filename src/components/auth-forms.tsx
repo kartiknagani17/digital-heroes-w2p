@@ -19,7 +19,7 @@ export function LoginForm({ next }: { next: string }) {
       <input type="hidden" name="next" value={next} />
       <div>
         <label className="label" htmlFor="email">Email</label>
-        <input id="email" name="email" type="email" autoComplete="email" required className="field" />
+        <input id="email" name="email" type="email" autoComplete="email" required className="field" defaultValue={state.values?.email} />
       </div>
       <div>
         <label className="label" htmlFor="password">Password</label>
@@ -47,16 +47,16 @@ export function SignupForm({ next }: { next: string }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="full_name">Full name</label>
-          <input id="full_name" name="full_name" autoComplete="name" required className="field" />
+          <input id="full_name" name="full_name" autoComplete="name" required className="field" defaultValue={state.values?.full_name} />
         </div>
         <div>
           <label className="label" htmlFor="company">Company <span className="font-normal text-muted">(optional)</span></label>
-          <input id="company" name="company" autoComplete="organization" className="field" />
+          <input id="company" name="company" autoComplete="organization" className="field" defaultValue={state.values?.company} />
         </div>
       </div>
       <div>
         <label className="label" htmlFor="email">Email</label>
-        <input id="email" name="email" type="email" autoComplete="email" required className="field" />
+        <input id="email" name="email" type="email" autoComplete="email" required className="field" defaultValue={state.values?.email} />
       </div>
       <div>
         <label className="label" htmlFor="password">Password</label>

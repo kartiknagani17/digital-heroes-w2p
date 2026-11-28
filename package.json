@@ -2,6 +2,9 @@
   "name": "digital-heroes-w2p",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -14,6 +17,7 @@
     "engine:test": "tsx --conditions=react-server scripts/engine-test.mts"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
     "@resvg/resvg-js": "^2.6.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",
@@ -26,6 +30,7 @@
     "opentype.js": "^2.0.0",
     "papaparse": "^5.7.1",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1",

@@ -12,6 +12,7 @@ import { getMyOrder, signedArtworkUrl } from "@/lib/orders/queries";
 import { formatMoney, formatUnit } from "@/lib/pricing";
 
 export const metadata: Metadata = { title: "Checkout" };
+export const maxDuration = 300; // paying for a reorder auto-approves it and renders print files
 
 export default async function CheckoutPage({ params, searchParams }: { params: Promise<{ orderId: string }>; searchParams: Promise<{ simulate?: string; cancelled?: string; payment?: string }> }) {
   const [{ orderId }, sp] = await Promise.all([params, searchParams]);

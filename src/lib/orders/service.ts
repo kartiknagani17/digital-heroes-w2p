@@ -337,6 +337,32 @@ export async function markOrderPaid(orderId: string, provider: string, ref: stri
     silent: true,
   });
 
+  // The money is captured at this point. If the automatic proof step fails
+  // (preflight, a font/asset fetch, a missing original), the payment must still
+  // read as successful to the customer — the job just waits in ARTWORK and the
+  // studio is alerted to issue the proof by hand.
+  try {
+    await startArtworkAfterPayment(orderId, order, item);
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    console.error(`[markOrderPaid] ${order.order_number}: automatic proof step failed`, e);
+    await logEvent(orderId, "artwork", "artwork", SYSTEM, `Automatic proof could not be issued: ${reason}`);
+    await notifyAdmins({
+      orderId,
+      type: "status_update",
+      subject: `${order.order_number}: paid, but the automatic proof failed`,
+      text: `Payment for ${order.order_number} was captured, but the automatic proof step failed (${reason}). Check the artwork and issue proof v1 from the job page.`,
+      cta: { label: "Open job", path: `/admin/jobs/${orderId}` },
+    });
+  }
+  return order;
+}
+
+/** Post-payment artwork step: reorder → approved snapshot straight to production;
+ *  designer → automatic proof v1; upload → waits for a studio prepress check. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function startArtworkAfterPayment(orderId: string, order: any, item: any) {
+  const db = adminClient();
   if (order.reorder_of) {
     // One-click reorder: artwork was already approved on the original job —
     // reprint exactly that approved snapshot.
@@ -362,7 +388,6 @@ export async function markOrderPaid(orderId: string, provider: string, ref: stri
       cta: { label: "Open job", path: `/admin/jobs/${orderId}` },
     });
   }
-  return order;
 }
 
 // ------------------------------------------------------------------ proofs --

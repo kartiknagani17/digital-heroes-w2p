@@ -7,15 +7,17 @@ import { validateConfig } from "@/lib/catalog/validate";
 import { enforcePrintArea } from "@/lib/design/preflight";
 import type { DesignDoc, VariableData } from "@/lib/design/types";
 import { createQuoteFromDesign, submitRevision, WorkflowError } from "@/lib/orders/service";
+import { checkUploadedPdf } from "@/lib/print/raster";
 import { adminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
-const fail = (e: unknown): { ok: false; error: string } => ({
-  ok: false,
-  error: e instanceof WorkflowError ? e.message : e instanceof Error ? e.message : "Something went wrong.",
-});
+const fail = (e: unknown): { ok: false; error: string } => {
+  // expected business-rule errors go to the user; anything else is also logged for ops
+  if (!(e instanceof WorkflowError)) console.error("[action]", e);
+  return { ok: false, error: e instanceof Error ? e.message : "Something went wrong." };
+};
 
 const MAX_ROWS = 2000;
 
@@ -99,7 +101,9 @@ export async function submitRevisionAction(designInput: SaveDesignInput, orderId
   }
 }
 
-const UPLOAD_TYPES = ["application/pdf", "image/svg+xml", "image/png", "image/jpeg", "application/postscript"];
+// Legacy PostScript-only .ai (pre-CS Illustrator) is refused with instructions:
+// it can't be rendered server-side, so it could never get automated print files.
+const UPLOAD_TYPES = ["application/pdf", "image/svg+xml", "image/png", "image/jpeg"];
 
 /** Identify artwork from its magic bytes. Modern .ai files are PDF-compatible (%PDF); legacy ones are PostScript. */
 function sniffArtwork(b: Uint8Array): string | null {
@@ -131,9 +135,18 @@ export async function createUploadQuoteAction(input: {
     const { data: blob, error: dlErr } = await adminClient().storage.from("artwork").download(input.uploadPath.slice("artwork/".length));
     if (dlErr || !blob) return { ok: false, error: "We couldn't read the uploaded file — please try again." };
     const sniffed = sniffArtwork(new Uint8Array(await blob.slice(0, 2048).arrayBuffer()));
-    if (!sniffed || !UPLOAD_TYPES.includes(sniffed)) {
+    const reject = async (error: string) => {
       await adminClient().storage.from("artwork").remove([input.uploadPath.slice("artwork/".length)]);
-      return { ok: false, error: "That file isn't a valid PDF, SVG, AI, PNG or JPG." };
+      return { ok: false as const, error };
+    };
+    if (sniffed === "application/postscript") {
+      return reject("That's an older PostScript-style Illustrator file. In Illustrator, use Save As → tick “Create PDF Compatible File” (or export a PDF), then upload again.");
+    }
+    if (!sniffed || !UPLOAD_TYPES.includes(sniffed)) return reject("That file isn't a valid PDF, SVG, AI, PNG or JPG.");
+    if (sniffed === "application/pdf") {
+      // PDF / modern .ai: make sure the server can actually render it into print files
+      const problem = await checkUploadedPdf(new Uint8Array(await blob.arrayBuffer()));
+      if (problem) return reject(problem);
     }
     input = { ...input, uploadMime: sniffed };
     const product = await getProductByIdWith(adminClient(), input.productId);

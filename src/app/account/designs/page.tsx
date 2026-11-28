@@ -3,15 +3,18 @@ import Link from "next/link";
 import { DesignCard } from "@/components/design-card";
 import { Empty, PageHeader } from "@/components/ui";
 import type { PrintSpec } from "@/lib/design/types";
+import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Saved designs" };
 
 export default async function DesignsPage() {
+  const { user } = await requireUser("/account/designs");
   const supabase = await createClient();
   const { data } = await supabase
     .from("designs")
     .select("id, name, config, document, variable_data, source, upload_name, approved_at, updated_at, products(name, slug, print_spec, product_materials(id, name, swatch))")
+    .eq("user_id", user.id) // own designs only, even for admins
     .eq("is_saved", true)
     .order("updated_at", { ascending: false });
   const designs = data ?? [];
