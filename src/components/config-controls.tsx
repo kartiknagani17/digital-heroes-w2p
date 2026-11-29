@@ -235,15 +235,15 @@ export function PriceBox({ product, config, dark = false }: { product: ProductFu
   const valid = validateConfig(product, config).ok;
   const price = priceOf(product, { ...config, quantity: Math.max(1, config.quantity || 1) });
   return (
-    <div className={clsx("rounded-2xl p-5", dark ? "bg-fg text-fg" : "border border-line bg-surface-2")} aria-live="polite">
+    <div className={clsx("rounded-2xl p-5", dark ? "bg-fg text-bg" : "border border-line bg-surface-2")} aria-live="polite">
       <div className="flex items-baseline justify-between gap-3">
-        <span className={clsx("eyebrow", dark && "text-muted!")}>Total inc. VAT</span>
+        <span className={clsx("eyebrow", dark && "text-bg/60!")}>Total inc. VAT</span>
         {price.discountPct > 0 && <span className="rounded-full bg-accent px-2 py-0.5 font-mono text-[11px] font-semibold text-white">−{price.discountPct}% volume</span>}
       </div>
       <div className={clsx("display num mt-1 text-4xl transition-opacity sm:text-5xl", !valid && "opacity-40")} key={price.totalIncVat}>
         <span className="animate-fade inline-block">{formatMoney(price.totalIncVat)}</span>
       </div>
-      <dl className={clsx("mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm", dark ? "text-fg/70" : "text-fg-2")}>
+      <dl className={clsx("mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm", dark ? "text-bg/75" : "text-fg-2")}>
         <dt>Per unit (inc. VAT)</dt>
         <dd className="num text-right font-semibold">{formatUnit(price.unitIncVat)}</dd>
         <dt>Unit price ex. VAT</dt>
@@ -260,7 +260,7 @@ export function PriceBox({ product, config, dark = false }: { product: ProductFu
         {price.discountAmount > 0 && (
           <>
             <dt>You save</dt>
-            <dd className="num text-right text-ok">{formatMoney(price.discountAmount)}</dd>
+            <dd className={clsx("num text-right font-semibold", dark ? "text-emerald-400" : "text-ok")}>{formatMoney(price.discountAmount)}</dd>
           </>
         )}
         <dt>Subtotal ex. VAT</dt>
@@ -269,7 +269,7 @@ export function PriceBox({ product, config, dark = false }: { product: ProductFu
         <dd className="num text-right">{formatMoney(price.vat)}</dd>
       </dl>
       {price.nextTier && valid && (
-        <p className={clsx("mt-4 flex items-center gap-2 rounded-xl px-3 py-2 text-xs", dark ? "bg-surface-2/10" : "bg-accent/15 text-fg")}>
+        <p className={clsx("mt-4 flex items-center gap-2 rounded-xl px-3 py-2 text-xs", dark ? "bg-bg/10 text-bg/80" : "bg-accent/15 text-fg")}>
           <Sparkles size={14} className="shrink-0 text-accent" />
           Add {price.nextTier.unitsAway.toLocaleString()} more to unlock {price.nextTier.discountPct}% off every unit.
         </p>
