@@ -28,7 +28,16 @@ export interface FontSource {
 }
 
 export type SceneOp =
-  | { kind: "path"; id: string; cmds: Cmd[]; fill: string | null; stroke: string | null; strokeWidth: number }
+  | {
+      kind: "path";
+      id: string;
+      cmds: Cmd[];
+      fill: string | null;
+      stroke: string | null;
+      strokeWidth: number;
+      /** optional clip region in document mm (text that overflows its box) */
+      clip?: Cmd[];
+    }
   | {
       kind: "image";
       id: string;
@@ -75,7 +84,18 @@ export function buildScene(
       const content = applyVariables(el.text, row);
       const fit = fitText(el, font, content);
       fits[el.id] = fit;
-      ops.push({ kind: "path", id: el.id, cmds: transformCmds(textToCmds(el, font, fit), m), fill: el.color, stroke: null, strokeWidth: 0 });
+      ops.push({
+        kind: "path",
+        id: el.id,
+        cmds: transformCmds(textToCmds(el, font, fit), m),
+        fill: el.color,
+        stroke: null,
+        strokeWidth: 0,
+        // Text that cannot fit is a blocking preflight error, but it must never
+        // spill across the rest of the artwork (or off the product) in the
+        // canvas, proof or PDF — keep it inside its own box.
+        ...(fit.overflow ? { clip: transformCmds(rectCmds(0, 0, el.w, el.h, 0), m) } : {}),
+      });
     } else if (el.type === "shape") {
       let local: Cmd[];
       if (el.shape === "ellipse") local = ellipseCmds(el.w / 2, el.h / 2, el.w / 2, el.h / 2);
@@ -162,7 +182,11 @@ export function sceneToSvg(scene: Scene, opts: SvgOptions = {}): string {
     if (op.kind === "path") {
       const fill = op.fill ? esc(op.fill) : "none";
       const stroke = op.stroke ? ` stroke="${esc(op.stroke)}" stroke-width="${f3(op.strokeWidth)}"` : "";
-      body += `<path d="${cmdsToSvgPath(op.cmds)}" fill="${fill}"${stroke}/>`;
+      const path = `<path d="${cmdsToSvgPath(op.cmds)}" fill="${fill}"${stroke}/>`;
+      if (op.clip) {
+        const clipId = `${pid}-tc-${op.id}`;
+        body += `<clipPath id="${clipId}"><path d="${cmdsToSvgPath(op.clip)}"/></clipPath><g clip-path="url(#${clipId})">${path}</g>`;
+      } else body += path;
     } else {
       const href = opts.resolveImage ? opts.resolveImage(op.src) : op.src;
       if (!href) continue;
