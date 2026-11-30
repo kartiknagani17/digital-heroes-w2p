@@ -26,7 +26,10 @@ export function preflight(doc: DesignDoc, spec: PrintSpec, scene: Scene | null, 
           level: "error",
           code: "overflow",
           elementId: el.id,
-          message: `${label} does not fit even at ${fit.fontSizePt}pt — enlarge the box or shorten the text.`,
+          message:
+            el.fit.mode === "shrink"
+              ? `${label} does not fit its box even at the ${fit.fontSizePt}pt minimum — shorten the text, enlarge the box or lower Min size.`
+              : `${label} does not fit its box at ${fit.fontSizePt}pt — shorten the text, enlarge the box or turn on Shrink to fit.`,
         });
       } else if (fit?.adjusted) {
         issues.push({

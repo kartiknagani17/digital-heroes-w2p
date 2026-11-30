@@ -107,9 +107,11 @@ export async function addScenePage(pdf: PDFDocument, o: PdfPageOptions): Promise
   for (const op of o.scene.ops) {
     if (op.kind === "path") {
       if (!op.fill && !op.stroke) continue;
+      if (op.clip) ops.push(pushGraphicsState(), ...pathOps(op.clip), clip(), endPath());
       if (op.fill) ops.push(setFillingCmykColor(...hexToCmyk(op.fill)));
       if (op.stroke) ops.push(setStrokingCmykColor(...hexToCmyk(op.stroke)), setLineWidth(op.strokeWidth));
       ops.push(...pathOps(op.cmds), op.fill && op.stroke ? fillAndStroke() : op.fill ? fill() : stroke());
+      if (op.clip) ops.push(popGraphicsState());
     } else {
       const img = o.images.get(op.src);
       if (!img) continue;
