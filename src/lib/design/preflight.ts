@@ -26,17 +26,15 @@ export function preflight(doc: DesignDoc, spec: PrintSpec, scene: Scene | null, 
           level: "error",
           code: "overflow",
           elementId: el.id,
-          message:
-            el.fit.mode === "shrink"
-              ? `${label} does not fit its box even at the ${fit.fontSizePt}pt minimum — shorten the text, enlarge the box or lower Min size.`
-              : `${label} does not fit its box at ${fit.fontSizePt}pt — shorten the text, enlarge the box or turn on Shrink to fit.`,
+          message: `${label}'s box is too small to hold its text — enlarge the box or shorten the text.`,
         });
       } else if (fit?.adjusted) {
+        const minPt = el.fit.mode === "shrink" ? el.fit.minSize : el.fontSize;
         issues.push({
           level: "info",
           code: "fitted",
           elementId: el.id,
-          message: `${label} auto-fitted to ${fit.fontSizePt}pt${fit.scaleX < 1 ? `, condensed ${Math.round(fit.scaleX * 100)}%` : ""}.`,
+          message: `${label} auto-fitted to ${fit.fontSizePt}pt${fit.fontSizePt < minPt ? ` (below the ${minPt}pt minimum so all of it fits)` : ""}${fit.scaleX < 1 ? `, condensed ${Math.round(fit.scaleX * 100)}%` : ""}.`,
         });
       }
       if (fit && fit.fontSizePt < 5) {
