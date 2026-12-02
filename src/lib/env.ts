@@ -25,15 +25,15 @@ export const env = {
 
 export const serverEnv = () => ({
   serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
-  paypalClientId: process.env.PAYPAL_CLIENT_ID ?? "",
-  paypalClientSecret: process.env.PAYPAL_CLIENT_SECRET ?? "",
-  /** "sandbox" (default) or "live" */
-  paypalEnv: (process.env.PAYPAL_ENV ?? "sandbox").toLowerCase() === "live" ? "live" : "sandbox",
+  stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? "",
+  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? "",
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   brevoApiKey: process.env.BREVO_API_KEY ?? "",
   emailFrom: process.env.EMAIL_FROM ?? "Digital Heroes Print <onboarding@resend.dev>",
   adminNotifyEmail: process.env.ADMIN_NOTIFY_EMAIL ?? "",
 });
 
-export const paymentsMode = (): "paypal" | "simulated" =>
-  process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET ? "paypal" : "simulated";
+export const paymentsMode = (): "stripe" | "simulated" => (process.env.STRIPE_SECRET_KEY ? "stripe" : "simulated");
+
+/** True when the Stripe key is a test-mode / sandbox key (no real money moves). */
+export const stripeTestMode = () => /^(sk|rk)_test_/.test(process.env.STRIPE_SECRET_KEY ?? "");

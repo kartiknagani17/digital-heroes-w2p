@@ -1,4 +1,4 @@
-import { syncPayPalPayment } from "@/lib/payments";
+import { syncStripePayment } from "@/lib/payments";
 import { requireAdmin } from "@/lib/auth";
 import { Download, FileArchive, FileImage, FileText, Lock, Scissors } from "lucide-react";
 import type { Metadata } from "next";
@@ -34,7 +34,7 @@ export default async function AdminJob({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   let order = await getOrderAsAdmin(id);
   if (!order) notFound();
-  if ((await syncPayPalPayment(order)) === "paid") order = (await getOrderAsAdmin(id))!;
+  if ((await syncStripePayment(order)) === "paid") order = (await getOrderAsAdmin(id))!;
   const db = adminClient();
   const { data: files } = await db.from("print_files").select("*").eq("order_id", id).order("kind").order("row_index", { nullsFirst: true });
   const item = order.items[0];

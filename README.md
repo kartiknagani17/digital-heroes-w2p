@@ -4,7 +4,7 @@ A transactional web-to-print platform for a print house with six divisions — *
 
 - **Live site:** https://digital-heroes-w2p-rho.vercel.app
 - **Source:** https://github.com/kartiknagani17/digital-heroes-w2p
-- **Stack:** Next.js 16 (App Router, React 19, Server Actions) · Tailwind CSS 4 · Supabase (Postgres, Auth, Storage, RLS) · PayPal Checkout · Resend email · pdf-lib · resvg · pdf.js · opentype.js
+- **Stack:** Next.js 16 (App Router, React 19, Server Actions) · Tailwind CSS 4 · Supabase (Postgres, Auth, Storage, RLS) · Stripe Checkout · Resend email · pdf-lib · resvg · pdf.js · opentype.js
 
 ---
 
@@ -20,7 +20,7 @@ Created by `npm run db:seed` (values live in [`scripts/seed.mts`](scripts/seed.m
 
 `npm run db:demo` also walks seven demo orders through the **real** workflow (quote → payment → proof → change request → v2 → approval → print files → completed), so the dashboards, reports, archive and file downloads have data on first login.
 
-Payments: with `PAYPAL_CLIENT_ID` / `PAYPAL_CLIENT_SECRET` (sandbox) checkout is PayPal Checkout — pay with a PayPal sandbox buyer account or one of PayPal’s sandbox test cards. Without credentials, checkout shows a clearly-labelled simulated gateway.
+Payments: with `STRIPE_SECRET_KEY` (a test-mode `sk_test_…` key) checkout is Stripe Checkout — pay with Stripe’s test card `4242 4242 4242 4242`, any future expiry and any CVC. Without a key, checkout shows a clearly-labelled simulated gateway.
 
 Email: with `RESEND_API_KEY` and an `EMAIL_FROM` on a Resend-verified domain, every notification is emailed for real. Seed accounts use the non-existent `.demo` domain, so their mail is kept in the in-app inbox / admin email log only (sending to it would just bounce).
 
@@ -33,7 +33,7 @@ Email: with `RESEND_API_KEY` and an `EMAIL_FROM` on a Resend-verified domain, ev
 | 03 | Visitor / customer / admin roles | Supabase Auth + `profiles.role`; RLS on every table; `/account/*` and `/admin/*` guarded in proxy, layouts **and** the database |
 | 04 | Parameter-driven catalogue, dynamic sizing (size, material, orientation, quantity) | One `products` row per product with size limits, presets, shapes, materials, tiers — no SKU per size ([`supabase/migrations/0001_schema.sql`](supabase/migrations/0001_schema.sql)) |
 | 04/07 | Per-placeholder fitting | Shrink-to-fit → tracking → condense, with min/max size per text box ([`src/lib/design/text.ts`](src/lib/design/text.ts)) |
-| 05 | Instant pricing, volume discounts, VAT, payment gateway | Pure pricing function shared by UI and server ([`src/lib/pricing.ts`](src/lib/pricing.ts)); server always re-prices; PayPal Checkout (Orders v2) with server-side capture that must match the exact order total ([`src/lib/payments.ts`](src/lib/payments.ts)) |
+| 05 | Instant pricing, volume discounts, VAT, payment gateway | Pure pricing function shared by UI and server ([`src/lib/pricing.ts`](src/lib/pricing.ts)); server always re-prices; Stripe Checkout with server-side verification that the paid session matches the exact order total ([`src/lib/payments.ts`](src/lib/payments.ts)) |
 | 05 | Xero-ready records | Xero sales-invoice CSV export + API-shaped mapping ([`src/lib/accounting/xero.ts`](src/lib/accounting/xero.ts)) |
 | 06 | Designer locked to print areas, live proof, uploads | SVG designer with move/resize/rotate constrained to the safe area, snapping, undo/redo, logos, CSV merge, preflight ([`src/components/designer`](src/components/designer)); upload path for PDF/SVG/AI/PNG/JPG (type checked from the file bytes on the server; PDFs/AI are opened server-side at upload so damaged, password-protected or non-PDF-compatible files are refused with instructions; inline proof preview incl. PDF/AI). Round/oval products check the actual outlined ink against the curved safe zone — crossing it blocks checkout |
 | 07 | Server-side print files + CSV merge, naming | [`src/lib/print/engine.ts`](src/lib/print/engine.ts) — vector CMYK PDF with bleed/crop marks/TrimBox, PNG at product DPI, one file per CSV row, merged PDF, ZIP + manifest, cut-contour SVG; every PNG carries its print DPI; uploaded artwork also gets a print PDF (vector for PDF/AI) **and** a PNG at product DPI for every upload type (PDF/AI rasterised from the print PDF with pdf.js, [`src/lib/print/raster.ts`](src/lib/print/raster.ts)); `OrderID_PRODUCT_YYYYMMDD_OUTPUT` in per-order folders |
@@ -71,7 +71,7 @@ Enforced three times: route guard in the proxy, a role/ownership check in every 
 src/
   app/                    routes (App Router). Server Components by default.
     actions/              Server Actions — auth, designs, orders, admin (every one re-checks auth)
-    api/                  PayPal return/capture, invoice PDF, admin file download, Xero export
+    api/                  Stripe return + webhook, invoice PDF, admin file download, Xero export
     account/ admin/ design/ checkout/ p/ products/ gallery/ calculator/
   components/             UI (designer/, admin/ sub-folders)
   lib/
@@ -140,7 +140,7 @@ QUOTE ──pay──► ORDER ──► ARTWORK ──issue proof──► PROO
                            ▲                         │
                            └──── request changes ◄───┘          (cancel allowed before production)
 ```
-- **→ ORDER** requires captured payment (PayPal capture verified server-side, or the simulated gateway when no PayPal credentials are set).
+- **→ ORDER** requires captured payment (Stripe payment verified server-side, or the simulated gateway when no Stripe key is set).
 - **→ PROOF** requires a pending proof. Designer orders get proof v1 automatically on payment; uploaded files wait in ARTWORK for a studio prepress check.
 - **→ PRODUCTION** requires the latest proof to be **approved** — this is the approval gate that generates and unlocks the print files.
 
@@ -173,7 +173,7 @@ VAT             = 20 % ; prices shown VAT-inclusive with the ex-VAT breakdown
 | Mono products (stamps, engraving) | Palette restricted to the product's inks; stamps are designed right-reading and mirrored automatically in production files. |
 | Email verification | Sign-up creates confirmed accounts server-side (avoids Supabase's shared-SMTP rate limit blocking reviewers). Transactional emails go through our own provider + log. |
 | Email provider | Resend or Brevo via env; with no key, messages are still logged and shown in the customer inbox / admin email log. |
-| Payment provider | PayPal Checkout (hosted, PCI DSS L1; PayPal balance or card). The server creates the PayPal order for the exact total and captures it on return, checking PayPal’s captured amount, currency and order reference before marking the order paid — nothing is charged if the customer abandons PayPal. Simulated mode only when no PayPal credentials are configured. |
+| Payment provider | Stripe Checkout (hosted, PCI DSS L1). The server creates a Checkout Session for the exact total and, on return, via the signed webhook or when the order is next viewed, re-reads the session from Stripe and checks its paid status, amount, currency and order reference before marking the order paid — nothing is charged if the customer abandons checkout. Simulated mode only when no Stripe key is configured. |
 | Cart | One line per order in v1 (each job has its own artwork, proof and pipeline). The schema supports multi-line orders. |
 | Gallery "real work" | Admins upload photos; seed pieces are real artwork rendered live by the print engine. |
 
@@ -204,8 +204,8 @@ Other scripts: `npm run typecheck`, `npm run lint`, `npm run engine:test` (rende
 
 ## Deploying (Vercel)
 1. Import the repo (or `vercel deploy`) on a new Vercel account.
-2. Set env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL` (the production URL), and `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_ENV` (`sandbox` or `live`), `RESEND_API_KEY`, `EMAIL_FROM` (on a Resend-verified domain).
-3. PayPal needs no webhook: the return URL `https://<site>/api/paypal/return` captures and verifies each payment.
+2. Set env vars: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL` (the production URL), and `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM` (on a Resend-verified domain).
+3. In Stripe, add a webhook endpoint `https://<site>/api/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `checkout.session.async_payment_failed`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. (Payments still settle on the return redirect without it; the webhook covers customers who close the tab early.)
 4. HTTPS is enforced by Vercel; environment files are git-ignored and never committed.
 
 ## Testing checklist

@@ -36,7 +36,7 @@ export function QuantityEditor({ orderId, quantity, min, max, locked }: { orderI
   );
 }
 
-export function PayButton({ orderId, mode, total }: { orderId: string; mode: "paypal" | "simulated"; total: string }) {
+export function PayButton({ orderId, mode, testMode, total }: { orderId: string; mode: "stripe" | "simulated"; testMode: boolean; total: string }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -54,15 +54,20 @@ export function PayButton({ orderId, mode, total }: { orderId: string; mode: "pa
           })
         }
       >
-        {pending ? <Loader2 className="animate-spin" size={18} /> : <Lock size={17} />} {mode === "paypal" ? `Pay ${total} with PayPal` : `Pay ${total} securely`}
+        {pending ? <Loader2 className="animate-spin" size={18} /> : <Lock size={17} />} {mode === "stripe" ? `Pay ${total} by card` : `Pay ${total} securely`}
       </button>
       {error && <p className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-700">{error}</p>}
       <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
         <ShieldCheck size={14} />
-        {mode === "paypal"
-          ? "You approve the payment on PayPal's secure, PCI-DSS Level 1 checkout (PayPal balance or card) — your details never reach our servers."
+        {mode === "stripe"
+          ? "You pay on Stripe's secure, PCI-DSS Level 1 hosted checkout — your card details never reach our servers."
           : "Payment gateway is in simulated mode for this demo."}
       </p>
+      {mode === "stripe" && testMode && (
+        <p className="rounded-lg border border-dashed border-line px-3 py-2 text-center text-xs text-muted">
+          Stripe test mode — no real money moves. Pay with card <span className="num font-semibold text-fg">4242 4242 4242 4242</span>, any future expiry, any CVC.
+        </p>
+      )}
     </div>
   );
 }
@@ -77,7 +82,7 @@ export function SimulatedGateway({ orderId, total }: { orderId: string; total: s
         <CreditCard size={18} /> Simulated payment gateway
       </div>
       <p className="text-sm text-muted">
-        Card payments aren’t switched on for this demo, so this step is simulated: no card details are collected and nothing is charged. Live, this step is PayPal’s secure hosted checkout.
+        Card payments aren’t switched on for this demo, so this step is simulated: no card details are collected and nothing is charged. Live, this step is Stripe’s secure hosted checkout.
       </p>
       <button
         className="btn btn-dark mt-4 w-full"

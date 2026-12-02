@@ -52,7 +52,7 @@ export async function startCheckoutAction(orderId: string): Promise<Result<{ url
   }
 }
 
-/** Simulated gateway — only available when no PayPal credentials are configured. */
+/** Simulated gateway — only available when no Stripe key is configured. */
 export async function simulatePaymentAction(orderId: string): Promise<Result> {
   try {
     await customer();

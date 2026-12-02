@@ -1,4 +1,4 @@
-import { syncPayPalPayment } from "@/lib/payments";
+import { syncStripePayment } from "@/lib/payments";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -7,7 +7,7 @@ import { OrderArtwork } from "@/components/order-artwork";
 import { Notice } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { getProductById } from "@/lib/catalog/queries";
-import { paymentsMode } from "@/lib/env";
+import { paymentsMode, stripeTestMode } from "@/lib/env";
 import { getMyOrder, signedArtworkUrl } from "@/lib/orders/queries";
 import { formatMoney, formatUnit } from "@/lib/pricing";
 
@@ -19,8 +19,8 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
   await requireUser(`/checkout/${orderId}`);
   const order = await getMyOrder(orderId);
   if (!order) notFound();
-  // a PayPal payment may have cleared since the customer left PayPal
-  const sync = await syncPayPalPayment(order);
+  // a Stripe payment may have cleared since the customer left Stripe
+  const sync = await syncStripePayment(order);
   if (sync === "paid") redirect(`/checkout/success?order=${orderId}`);
   if (order.payment_status === "paid" || order.status !== "quote") redirect(`/account/orders/${orderId}`);
   const item = order.items[0];
@@ -42,13 +42,13 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
       {sync === "pending" && (
         <div className="mb-6">
           <Notice tone="warn">
-            PayPal has received your payment and is still clearing it. There&apos;s nothing more to pay — this page and your dashboard update automatically once PayPal confirms it.
+            Stripe has received your payment and is still clearing it. There&apos;s nothing more to pay — this page and your dashboard update automatically once Stripe confirms it.
           </Notice>
         </div>
       )}
       {sp.payment === "failed" && sync !== "pending" && (
         <div className="mb-6">
-          <Notice tone="warn">PayPal didn&apos;t complete the payment, so nothing was charged. Please try again — your quote is saved.</Notice>
+          <Notice tone="warn">The card payment didn&apos;t complete, so nothing was charged. Please try again — your quote is saved.</Notice>
         </div>
       )}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1.2fr_1fr]">
@@ -110,11 +110,11 @@ export default async function CheckoutPage({ params, searchParams }: { params: P
             <div className="mt-5 border-t border-black/15 pt-4 text-xs text-fg/50">Price confirmed — no surprises at checkout. Pay per order, no subscription.</div>
           </div>
           {sync === "pending" ? (
-            <p className="rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-fg-2">Payment pending with PayPal — no further payment needed.</p>
+            <p className="rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-fg-2">Payment pending with Stripe — no further payment needed.</p>
           ) : sp.simulate && mode === "simulated" ? (
             <SimulatedGateway orderId={order.id} total={formatMoney(order.total_inc_vat)} />
           ) : (
-            <PayButton orderId={order.id} mode={mode} total={formatMoney(order.total_inc_vat)} />
+            <PayButton orderId={order.id} mode={mode} testMode={stripeTestMode()} total={formatMoney(order.total_inc_vat)} />
           )}
           <ol className="card space-y-2 p-5 text-sm">
             <li className="eyebrow mb-1">What happens next</li>
