@@ -60,7 +60,7 @@ export function toXeroCsv(orders: (AccountingOrder & { divisionSlug: string })[]
     for (const l of o.lines) {
       // UnitAmount is tax-exclusive; Xero recalculates VAT from TaxType. A
       // per-unit figure (line ÷ qty) is rounded, and Xero multiplies it back,
-      // so the invoice can drift from what PayPal captured by pennies. Export
+      // so the invoice can drift from what the gateway captured by pennies. Export
       // each job line as 1 × the exact line total instead; units go in the text.
       const unit = Math.round(l.line_ex_vat * 100) / 100;
       const qty = 1;
