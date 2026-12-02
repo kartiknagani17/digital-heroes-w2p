@@ -1,5 +1,4 @@
 "use client";
-import clsx from "clsx";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { DivisionIcon } from "../icons";
@@ -17,17 +16,14 @@ export interface BentoTile {
   aspect: number;
 }
 
-// layout: two hero tiles + four standard tiles
-const SPANS = ["md:col-span-2 md:row-span-2", "md:col-span-2", "", "", "md:col-span-2", "md:col-span-2"];
-
+// PRD §12: a product hub of equal-weight tiles — every division gets the same size.
 export function Bento({ tiles }: { tiles: BentoTile[] }) {
   return (
-    <Stagger className="grid auto-rows-[minmax(220px,auto)] grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
+    <Stagger className="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {tiles.map((t, i) => {
-        const big = i === 0;
         return (
-          <StaggerItem key={t.slug} className={clsx(SPANS[i] ?? "", "[perspective:1000px]")}>
-            <TiltCard max={big ? 4 : 7} className="h-full">
+          <StaggerItem key={t.slug} className="[perspective:1000px]">
+            <TiltCard max={6} className="h-full">
               <Link
                 href={`/products/${t.slug}`}
                 className="group card spotlight relative flex h-full flex-col overflow-hidden p-6 transition-colors duration-500 hover:border-line-2"
@@ -43,10 +39,10 @@ export function Bento({ tiles }: { tiles: BentoTile[] }) {
                 </div>
 
                 {t.svg && (
-                  <div className={clsx("relative my-5 flex flex-1 items-center justify-center", big ? "min-h-56" : "min-h-28")} style={{ transform: "translateZ(40px)" }}>
+                  <div className={"relative my-5 flex min-h-40 flex-1 items-center justify-center"} style={{ transform: "translateZ(40px)" }}>
                     <div
                       className="artwork-light w-full overflow-hidden rounded-md shadow-[0_24px_50px_-22px_rgba(11,13,23,.4)] [&>svg]:block [&>svg]:h-full [&>svg]:w-full"
-                      style={{ maxWidth: big ? "78%" : t.aspect >= 1 ? "62%" : "40%", aspectRatio: String(t.aspect), borderRadius: t.slug === "labels-stickers" ? "9999px" : undefined }}
+                      style={{ maxWidth: t.aspect >= 1 ? "66%" : "42%", aspectRatio: String(t.aspect), borderRadius: t.slug === "labels-stickers" ? "9999px" : undefined }}
                       dangerouslySetInnerHTML={{ __html: t.svg }}
                     />
                   </div>
@@ -56,7 +52,7 @@ export function Bento({ tiles }: { tiles: BentoTile[] }) {
                   <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted">
                     0{i + 1} · {t.count} product{t.count === 1 ? "" : "s"}
                   </div>
-                  <h3 className={clsx("display mt-1.5", big ? "text-4xl" : "text-2xl")}>{t.name}</h3>
+                  <h3 className="display mt-1.5 text-2xl">{t.name}</h3>
                   <div className="mt-2 flex flex-wrap items-end justify-between gap-2">
                     <p className="max-w-xs text-sm text-muted">{t.tagline}</p>
                     {t.from && (

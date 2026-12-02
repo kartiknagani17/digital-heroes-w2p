@@ -2,7 +2,7 @@
 
 A transactional web-to-print platform for a print house with six divisions — **labels & stickers, race & event numbers, MTB boards, stamps, trophies and laser-cut work**. Customers configure, design, proof and order online; staff run every job from quote to production in one console.
 
-- **Live site:** https://digital-heroes-w2p-rho.vercel.app
+- **Live site:** https://digital-heroes-w2p-ochre.vercel.app
 - **Source:** https://github.com/kartiknagani17/digital-heroes-w2p
 - **Stack:** Next.js 16 (App Router, React 19, Server Actions) · Tailwind CSS 4 · Supabase (Postgres, Auth, Storage, RLS) · Stripe Checkout · Resend email · pdf-lib · resvg · pdf.js · opentype.js
 
@@ -39,7 +39,7 @@ Email: with `RESEND_API_KEY` and an `EMAIL_FROM` on a Resend-verified domain, ev
 | 07 | Server-side print files + CSV merge, naming | [`src/lib/print/engine.ts`](src/lib/print/engine.ts) — vector CMYK PDF with bleed/crop marks/TrimBox, PNG at product DPI, one file per CSV row, merged PDF, ZIP + manifest, cut-contour SVG; every PNG carries its print DPI; uploaded artwork also gets a print PDF (vector for PDF/AI) **and** a PNG at product DPI for every upload type (PDF/AI rasterised from the print PDF with pdf.js, [`src/lib/print/raster.ts`](src/lib/print/raster.ts)); `OrderID_PRODUCT_YYYYMMDD_OUTPUT` in per-order folders |
 | 08 | Versioned proofs, approval log, change requests, approval gate | `proofs` (v1, v2…) + append-only `proof_events` (who, when, IP, UA); files are generated **only** on approval |
 | 09/10 | Accounts, history, saved designs, one-click reorder, invoices | `/account` dashboard with all six required modules + inbox; reorder clones the approved proof and skips re-proofing |
-| 11 | Production dashboard | `/admin/jobs` searchable job DB (status/customer/date/product type), list + kanban board, ready-for-production indicator, file downloads, gated pipeline advance, reports, archive, users, products & templates (create divisions and products in the console), gallery, email log |
+| 11 | Production dashboard | `/admin/jobs` searchable job DB (status/customer/date/product type), list + kanban board, ready-for-production indicator, file downloads, gated pipeline advance, reports, archive, users (per-user order history, role change, deactivate / reactivate), products & templates (create divisions and products in the console), gallery, email log |
 | 12 | Boutique-industrial UI | Cool slate neutrals with one confident blue accent (`#2563eb`) driving every call to action, expanded geometric display type, crop-mark / CMYK motifs, product hub of equal tiles, live calculator, gallery by product family, mobile-first |
 | 13 | Email notifications | Order paid, proof ready, changes requested, approved, status updates, completion — via Resend or Brevo, always logged to `notifications`; the customer’s email opt-out in Profile is honoured (messages still land in their account inbox) |
 | 13 | Technical non-negotiables | Mobile-first responsive (no horizontal scroll at 375 px, designer stacks on phones); Supabase Auth sessions (JWT cookies) refreshed in [`src/proxy.ts`](src/proxy.ts); HTTPS enforced by Vercel + HSTS header ([`next.config.ts`](next.config.ts)); print files, CSV merge and PDF→PNG rasterising all run server-side |

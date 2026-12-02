@@ -105,6 +105,32 @@ export async function setRoleAction(userId: string, role: "customer" | "admin"):
     if (userId === actor.id && role !== "admin") throw new WorkflowError("You can't remove your own admin role.");
     await adminClient().from("profiles").update({ role }).eq("id", userId);
     revalidatePath("/admin/users");
+    revalidatePath(`/admin/users/${userId}`);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Deactivate / reactivate an account. Uses a Supabase Auth ban, so the user can
+ * no longer sign in or refresh their session; getSession() also treats a banned
+ * user as signed out. Their orders, proofs and files are kept untouched.
+ */
+export async function setUserActiveAction(userId: string, active: boolean): Promise<Result> {
+  try {
+    const actor = await adminActor();
+    if (userId === actor.id) throw new WorkflowError("You can't deactivate your own account.");
+    const db = adminClient();
+    if (!active) {
+      const { data: target } = await db.from("profiles").select("role").eq("id", userId).maybeSingle();
+      if (!target) throw new WorkflowError("User not found.");
+      if (target.role === "admin") throw new WorkflowError("Change this admin to a customer before deactivating them.");
+    }
+    const { error } = await db.auth.admin.updateUserById(userId, { ban_duration: active ? "none" : "876000h" });
+    if (error) throw new Error(error.message);
+    revalidatePath("/admin/users");
+    revalidatePath(`/admin/users/${userId}`);
     return { ok: true };
   } catch (e) {
     return fail(e);

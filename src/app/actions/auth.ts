@@ -72,6 +72,7 @@ export async function signInAction(_: FormState, form: FormData): Promise<FormSt
   if (!email || !password) return { error: "Enter your email and password.", values };
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error?.code === "user_banned") return { error: "This account has been deactivated. Contact us if you think this is a mistake.", values };
   if (error) return { error: "Email or password is incorrect.", values };
   const next = safeNext(form.get("next"));
   if (next === "/account") {

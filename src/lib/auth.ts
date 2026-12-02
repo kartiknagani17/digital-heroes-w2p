@@ -16,11 +16,16 @@ export interface Profile {
   created_at: string;
 }
 
+/** True while a Supabase Auth ban (admin "deactivate") is in force. */
+export const isBanned = (bannedUntil?: string | null) => Boolean(bannedUntil && new Date(bannedUntil).getTime() > Date.now());
+
 /** Current user + profile (memoised per request). getUser() validates the JWT with Supabase Auth. */
 export const getSession = cache(async () => {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) return { user: null, profile: null as Profile | null };
+  // Deactivated by an admin (Supabase Auth ban): treat as signed out everywhere.
+  if (isBanned(data.user.banned_until)) return { user: null, profile: null as Profile | null };
   const { data: profile } = await supabase.from("profiles").select("*").eq("id", data.user.id).maybeSingle();
   return { user: data.user, profile: (profile as Profile | null) ?? null };
 });
